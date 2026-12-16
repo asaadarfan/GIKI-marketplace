@@ -1,0 +1,56 @@
+# GIKI Marketplace: app + Caddy (reverse proxy / automatic HTTPS).
+#
+# Locally (docker-compose.override.yml adds "build: ." automatically):
+#   docker compose up -d --build     build and start  -> http://localhost
+#   docker compose logs -f app       follow the app logs
+#   docker compose down              stop (data is kept in the named volumes)
+#
+# On the server this file is copied to /opt/giki by the CI/CD pipeline and only runs
+# the image built by GitHub Actions (APP_IMAGE, written into .env on each deploy).
+#
+# Settings come from a .env file next to this one (see .env.example).
+
+services:
+  app:
+    image: ${APP_IMAGE:-giki-marketplace:latest}
+    restart: unless-stopped
+    init: true                      # forwards stop signals so shutdown is clean
+    environment:
+      GIKI_DEV_MODE: ${GIKI_DEV_MODE:-true}
+      GIKI_COOKIE_SECURE: ${GIKI_COOKIE_SECURE:-false}
+      GIKI_SEED_DEMO: ${GIKI_SEED_DEMO:-true}
+      GIKI_ADMIN_EMAIL: ${GIKI_ADMIN_EMAIL:-admin@giki.edu.pk}
+      GIKI_ADMIN_PASSWORD: ${GIKI_ADMIN_PASSWORD:-}
+      GIKI_TRUST_PROXY: "true"      # Caddy is the only way in; trust its X-Forwarded-* headers
+    volumes:
+      - app_data:/data              # SQLite database + uploaded photos
+    expose:
+      - "8000"                      # reachable by Caddy only, not published on the host
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"             # keep logs from filling the disk
+        max-file: "5"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-:80}        # empty/unset -> plain HTTP on port 80
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"               # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data            # TLS certificates (keep these, Let's Encrypt rate-limits)
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,24 @@
+# Keep the image small and free of local data and secrets.
+.git
+.gitignore
+.venv
+venv
+instance
+**/__pycache__
+**/*.pyc
+.pytest_cache
+tests
+requirements-dev.txt
+.env
+.env.*
+Dockerfile
+docker-compose*.yml
+Caddyfile
+README.md
+.vscode
+.idea
+.claude
+.github
+.gitattributes
+deploy
+.env.example

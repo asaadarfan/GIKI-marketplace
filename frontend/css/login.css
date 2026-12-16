@@ -1,0 +1,45 @@
+/* Sign-in page layout. */
+html,body{height:100%;overflow-y:auto;}
+.page-wrap{min-height:100vh;display:grid;grid-template-columns:1fr 1fr;}
+.left{background:linear-gradient(160deg,#5C1414 0%,#7B1C1C 55%,#A52828 100%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:3rem 2.5rem;position:relative;overflow:hidden;}
+.left::before{content:'';position:absolute;top:-80px;right:-80px;width:320px;height:320px;border-radius:50%;background:rgba(255,255,255,.04);}
+.left::after{content:'';position:absolute;bottom:-60px;left:-60px;width:260px;height:260px;border-radius:50%;background:rgba(212,137,26,.12);}
+.right{display:flex;align-items:center;justify-content:center;padding:2.5rem 2rem;background:#FAF8F5;overflow-y:auto;}
+.lbox{width:100%;max-width:400px;}
+.lbox h2{font-family:'Playfair Display',serif;font-size:1.65rem;font-weight:700;margin-bottom:.3rem;}
+.sub{font-size:.88rem;color:var(--tx2);margin-bottom:1.8rem;}
+.demo-box{background:#FFF7ED;border:1.5px solid #FDE68A;border-left:4px solid #D4891A;border-radius:8px;padding:.78rem .95rem;margin-bottom:1.35rem;font-size:.81rem;color:var(--tx2);}
+.demo-box strong{color:var(--tx);display:block;margin-bottom:.38rem;}
+.demo-row{display:flex;align-items:center;justify-content:space-between;padding:.26rem .3rem;cursor:pointer;border-radius:4px;transition:background 150ms;}
+.demo-row:hover{background:rgba(212,137,26,.1);}
+.demo-row button{font-size:.72rem;color:#D4891A;font-weight:600;background:none;border:none;cursor:pointer;}
+.aerr{background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:.65rem .88rem;font-size:.82rem;color:#B91C1C;margin-bottom:.9rem;display:none;}
+.aerr.show{display:block;}
+.pw-wrap{position:relative;}
+.pw-wrap input{padding-right:2.5rem;}
+.pw-tog{position:absolute;right:.72rem;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:.95rem;color:var(--tx3);}
+.form-footer{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.1rem;font-size:.82rem;}
+.remember{display:flex;align-items:center;gap:.38rem;cursor:pointer;}
+.forgot{color:var(--pr);}
+.forgot:hover{text-decoration:underline;}
+.btn-login{width:100%;padding:.72rem;background:var(--pr);color:#fff;border:none;border-radius:8px;font-family:'Inter',sans-serif;font-size:.95rem;font-weight:600;cursor:pointer;transition:background 170ms;}
+.btn-login:hover{background:#A52828;}
+.btn-login:disabled{opacity:.65;pointer-events:none;}
+.divider{display:flex;align-items:center;gap:.7rem;margin:1.1rem 0;color:var(--tx3);font-size:.79rem;}
+.divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--bd);}
+.btn-reg{width:100%;padding:.68rem;background:transparent;color:var(--pr);border:1.5px solid var(--pr);border-radius:8px;font-family:'Inter',sans-serif;font-size:.9rem;font-weight:600;cursor:pointer;transition:background 170ms,color 170ms;}
+.btn-reg:hover{background:var(--pr);color:#fff;}
+.ok-bar{display:none;text-align:center;padding:.5rem 0;}
+.prog-line{height:4px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:.9rem;}
+.prog-fill{height:100%;width:0%;background:#15803D;transition:width 1.5s ease;}
+.reg-ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.52);z-index:500;align-items:center;justify-content:center;padding:1rem;}
+.reg-ov.open{display:flex;}
+.reg-box{background:#fff;border-radius:18px;max-width:430px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.18);overflow:hidden;}
+.reg-hd{background:var(--pr);padding:1.1rem 1.35rem;display:flex;align-items:center;justify-content:space-between;}
+.reg-hd span{font-family:'Playfair Display',serif;font-size:1.05rem;font-weight:700;color:#fff;}
+.reg-hd button{background:none;border:none;color:rgba(255,255,255,.7);font-size:1.15rem;cursor:pointer;}
+.reg-bd{padding:1.35rem;}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;}
+@media(max-width:640px){.page-wrap{grid-template-columns:1fr;}.left{display:none;}.right{padding:1.5rem 1.2rem;align-items:flex-start;padding-top:2rem;}}

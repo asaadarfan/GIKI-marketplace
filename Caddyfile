@@ -1,0 +1,16 @@
+# Caddy reverse proxy in front of the app.
+#
+# DOMAIN unset or empty       -> plain HTTP on port 80:  http://localhost
+#                                (docker-compose.yml turns an empty DOMAIN into :80)
+# DOMAIN=market.example.com   -> automatic HTTPS with a free Let's Encrypt certificate
+#                                (the domain's DNS must point at this server, ports 80+443 open)
+{$DOMAIN::80} {
+	encode zstd gzip
+
+	# Matches the app's own 32 MB request limit (up to 5 photos per listing).
+	request_body {
+		max_size 32MB
+	}
+
+	reverse_proxy app:8000
+}

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Sign In &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/login.css">
+</head>
+<body>
+<div class="page-wrap">
+  <div class="left">
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:1.4rem;position:relative;z-index:1;">
+      <img src="images/logo.png" alt="GIKI Logo" style="width:175px;height:175px;object-fit:contain;filter:drop-shadow(0 4px 18px rgba(0,0,0,.35));">
+      <div style="text-align:center;">
+        <div style="font-family:'Playfair Display',serif;font-size:2rem;font-weight:700;color:#fff;">GIKI Marketplace</div>
+        <div style="font-size:.85rem;color:rgba(255,255,255,.55);margin-top:.28rem;letter-spacing:.06em;">Ghulam Ishaq Khan Institute</div>
+      </div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="lbox">
+      <h2>Welcome back &#128075;</h2>
+      <p class="sub">Sign in with your GIKI email to continue.</p>
+      <!-- Filled from /api/meta, only when the server runs with demo data. -->
+      <div class="demo-box" id="demobox" style="display:none;"></div>
+      <div class="aerr" id="aerr" role="alert"></div>
+      <form id="loginform" novalidate>
+        <div class="fg"><label class="lbl" for="em">GIKI Email</label>
+          <input type="email" id="em" class="fc" placeholder="yourname@giki.edu.pk" autocomplete="email">
+          <div class="ferr" id="eerr"></div></div>
+        <div class="fg"><label class="lbl" for="pw">Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="pw" class="fc" placeholder="Enter your password" autocomplete="current-password">
+            <button class="pw-tog" id="pwtog" type="button" aria-label="Show password">&#128065;</button>
+          </div>
+          <div class="ferr" id="perr"></div></div>
+        <div class="form-footer">
+          <label class="remember"><input type="checkbox" id="remem" checked> Remember me</label>
+          <a href="#" class="forgot" id="forgotlnk">Forgot password?</a>
+        </div>
+        <button class="btn-login" id="loginbtn" type="submit">Sign In</button>
+        <div class="divider">or</div>
+        <button class="btn-reg" id="regbtn" type="button">Create New Account</button>
+      </form>
+      <div class="ok-bar" id="okbar">
+        <div style="font-size:2.8rem;margin-bottom:.45rem;">&#9989;</div>
+        <h3 style="font-family:'Playfair Display',serif;font-size:1.2rem;font-weight:700;margin-bottom:.3rem;" id="oktitle">Signed in!</h3>
+        <p style="font-size:.84rem;color:var(--tx2);">Redirecting to the marketplace&hellip;</p>
+        <div class="prog-line"><div class="prog-fill" id="progfill"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create account -->
+<div class="reg-ov" id="regov">
+  <div class="reg-box" role="dialog" aria-labelledby="regtitle">
+    <div class="reg-hd"><span id="regtitle">Create Account</span><button type="button" data-reg-close aria-label="Close">&#10005;</button></div>
+    <form class="reg-bd" id="regform" novalidate>
+      <div class="fg"><label class="lbl" for="rnm">Full Name</label><input class="fc" id="rnm" placeholder="e.g. Ajwa Aamir" maxlength="60" autocomplete="name"><div class="ferr" id="rnm-e"></div></div>
+      <div class="fg"><label class="lbl" for="rem">GIKI Email</label><input type="email" class="fc" id="rem" placeholder="yourname@giki.edu.pk" autocomplete="email"><div class="ferr" id="rem-e"></div></div>
+      <div class="two-col">
+        <div class="fg"><label class="lbl" for="rdept">Department</label><select class="fc" id="rdept"></select><div class="ferr" id="rdept-e"></div></div>
+        <div class="fg"><label class="lbl" for="ryr">Year</label><select class="fc" id="ryr"></select><div class="ferr" id="ryr-e"></div></div>
+      </div>
+      <div class="fg"><label class="lbl" for="rpw">Password</label><input type="password" class="fc" id="rpw" placeholder="Min 8 characters, letters &amp; numbers" autocomplete="new-password"><div class="ferr" id="rpw-e"></div></div>
+      <div class="fg"><label class="lbl" for="rpw2">Confirm Password</label><input type="password" class="fc" id="rpw2" placeholder="Repeat password" autocomplete="new-password"><div class="ferr" id="rpw2-e"></div></div>
+      <div style="display:flex;gap:.65rem;margin-top:.35rem;">
+        <button type="button" data-reg-close style="flex:1;padding:.62rem;border:1.5px solid var(--bd);border-radius:8px;background:none;font-family:'Inter',sans-serif;cursor:pointer;">Cancel</button>
+        <button type="submit" id="regsubmit" class="btn btn-pr" style="flex:2;padding:.62rem;border-radius:8px;">Create Account</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Forgot password -->
+<div class="reg-ov" id="fpov">
+  <div class="reg-box" role="dialog" aria-labelledby="fptitle">
+    <div class="reg-hd"><span id="fptitle">Reset Password</span><button type="button" data-fp-close aria-label="Close">&#10005;</button></div>
+    <form class="reg-bd" id="fpform" novalidate>
+      <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.9rem;">Enter your GIKI email and we'll send you a link to set a new password.</p>
+      <div class="fg"><label class="lbl" for="fpem">GIKI Email</label><input type="email" class="fc" id="fpem" placeholder="yourname@giki.edu.pk" autocomplete="email"><div class="ferr" id="fpem-e"></div></div>
+      <div id="fpdone" hidden style="background:#F0FDF4;border:1px solid #86EFAC;border-radius:8px;padding:.7rem .85rem;font-size:.82rem;color:#166534;margin-bottom:.9rem;"></div>
+      <div style="display:flex;gap:.65rem;">
+        <button type="button" data-fp-close style="flex:1;padding:.62rem;border:1.5px solid var(--bd);border-radius:8px;background:none;font-family:'Inter',sans-serif;cursor:pointer;">Close</button>
+        <button type="submit" id="fpsubmit" class="btn btn-pr" style="flex:2;padding:.62rem;border-radius:8px;">Send Reset Link</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/pages/login.js"></script>
+</body>
+</html>

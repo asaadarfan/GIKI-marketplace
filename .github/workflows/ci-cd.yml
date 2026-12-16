@@ -1,0 +1,179 @@
+# CI/CD for GIKI Marketplace.
+#
+#   Every push and pull request:  lint + unit tests, browser end-to-end test,
+#                                 build the Docker image and smoke-test it.
+#   Push to main (once AWS is set up, see deploy/AWS_SETUP.md):
+#                                 push the image to Amazon ECR and deploy it to the EC2 server.
+#
+# Repository variables used (Settings > Secrets and variables > Actions > Variables):
+#   AWS_REGION, AWS_ROLE_ARN, ECR_REPOSITORY, EC2_INSTANCE_ID
+# Until AWS_ROLE_ARN is set, the pipeline only tests and builds; nothing is deployed.
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: pyflakes
+        run: python -m pyflakes backend tests run.py
+      - name: pytest
+        run: python -m pytest -q
+
+  e2e:
+    name: Browser end-to-end test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      # Uses the Google Chrome that comes preinstalled on GitHub's Ubuntu runners.
+      - name: Run e2e_browser.py
+        run: python tests/e2e_browser.py
+
+  image:
+    name: Build image (push to ECR on main)
+    needs: [test, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write           # lets the job sign in to AWS with GitHub's OIDC token
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != '' }}
+    outputs:
+      image: ${{ steps.tags.outputs.image }}
+      pushed: ${{ steps.tags.outputs.pushed }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign in to AWS
+        if: env.PUSH == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Sign in to Amazon ECR
+        if: env.PUSH == 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Image names
+        id: tags
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          if [ "$PUSH" = "true" ]; then
+            repo="$REGISTRY/${REPOSITORY:?Set the ECR_REPOSITORY repository variable}"
+          else
+            repo="giki-marketplace"
+          fi
+          {
+            echo "image=$repo:$GITHUB_SHA"
+            echo "latest=$repo:latest"
+            echo "pushed=$PUSH"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64      # matches x86 EC2 types (t3.*); use linux/arm64 for t4g.*
+          load: true                  # into the local Docker, for the smoke test below
+          provenance: false
+          tags: |
+            ${{ steps.tags.outputs.image }}
+            ${{ steps.tags.outputs.latest }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test the image
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+        run: |
+          docker run -d --name smoke -p 8000:8000 \
+            -e GIKI_SEED_DEMO=false -e GIKI_ADMIN_PASSWORD=CiSmoke123 "$IMAGE"
+          trap 'docker logs smoke; docker rm -f smoke >/dev/null' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then break; fi
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8000/login.html
+          # Production mode: no demo accounts are offered and the admin can sign in.
+          curl -fsS http://127.0.0.1:8000/api/meta \
+            | python3 -c "import sys, json; assert json.load(sys.stdin)['demo_logins'] == []"
+          curl -fsS -o /dev/null -H 'X-Requested-With: fetch' -H 'Content-Type: application/json' \
+            -d '{"email": "admin@giki.edu.pk", "password": "CiSmoke123"}' \
+            http://127.0.0.1:8000/api/auth/login
+
+      - name: Push to ECR
+        if: env.PUSH == 'true'
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          LATEST: ${{ steps.tags.outputs.latest }}
+        run: |
+          docker push "$IMAGE"
+          docker push "$LATEST"
+
+  deploy:
+    name: Deploy to EC2
+    needs: image
+    if: needs.image.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy through AWS Systems Manager
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: bash deploy/ci-deploy.sh

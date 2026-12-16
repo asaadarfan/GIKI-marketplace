@@ -1,0 +1,375 @@
+"""/api/listings — browse, detail, create/edit, lifecycle, watchlist and reports."""
+import json
+import math
+from datetime import timedelta
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from ..auth import login_required
+from ..config import CATEGORIES, CATEGORY_ICONS, CONDITIONS, DURATIONS, LIMITS, REPORT_REASONS
+from ..db import get_db
+from ..images import delete_image_files, save_images
+from ..queries import LISTING_SELECT, PUBLICLY_VISIBLE, fetch_listing, listing_images, listing_json
+from ..utils import ApiError, Validator, iso, json_body, like_pattern, now_iso, utcnow
+
+bp = Blueprint("listings", __name__, url_prefix="/api/listings")
+
+SORTS = {
+    "newest": "l.created_at DESC, l.id DESC",
+    "price_asc": "l.price ASC, l.id DESC",
+    "price_desc": "l.price DESC, l.id DESC",
+}
+
+
+# ------------------------------------------------------------------ helpers
+
+def _load(db, listing_id, *, owner=False, allow_removed=False):
+    """Fetch a listing row visible to the current user, or raise 404/403."""
+    row = fetch_listing(db, listing_id, g.user["id"], now_iso())
+    if row is None:
+        raise ApiError(404, "Listing not found.")
+    is_owner = row["seller_id"] == g.user["id"]
+    is_admin = g.user["role"] == "admin"
+    if not (is_owner or is_admin):
+        if row["state"] == "removed" or row["seller_status"] != "active":
+            raise ApiError(404, "Listing not found.")
+    if owner and not is_owner:
+        raise ApiError(403, "Only the seller can do that.")
+    if row["state"] == "removed" and not allow_removed:
+        raise ApiError(403, "This listing was removed by a moderator.")
+    return row
+
+
+def _parse_json_field(raw, field, label):
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, list):
+        return raw
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        raise ApiError(400, f"Invalid {label}.", {field: f"Invalid {label}."})
+    if not isinstance(value, list):
+        raise ApiError(400, f"Invalid {label}.", {field: f"Invalid {label}."})
+    return value
+
+
+def _validate_spots(v, raw):
+    spots = []
+    if not isinstance(raw, list):
+        v.error("spots", "Invalid meetup spots.")
+        return spots
+    lo, hi = LIMITS["spot"]
+    seen = set()
+    for item in raw:
+        if not isinstance(item, str):
+            v.error("spots", "Invalid meetup spot.")
+            return []
+        spot = " ".join("".join(ch for ch in item if ch >= " ").split())
+        if not (lo <= len(spot) <= hi):
+            v.error("spots", f"Each meetup spot must be {lo}-{hi} characters.")
+            return []
+        if spot.lower() in seen:
+            continue
+        seen.add(spot.lower())
+        spots.append(spot)
+    if not spots:
+        v.error("spots", "Please select at least one meetup spot.")
+    elif len(spots) > LIMITS["max_spots"]:
+        v.error("spots", f"Choose at most {LIMITS['max_spots']} meetup spots.")
+    else:
+        v.clean["spots"] = spots
+    return spots
+
+
+def _validate_listing_form(form, with_duration):
+    v = Validator(form)
+    v.choice("category", "Category", CATEGORIES)
+    v.string("title", "Title", *LIMITS["title"])
+    v.string("description", "Description", *LIMITS["description"], required=False, multiline=True)
+    v.choice("condition", "Condition", CONDITIONS)
+    v.integer("price", "Price", *LIMITS["price"])
+    if with_duration:
+        v.choice("duration", "Listing duration", DURATIONS)
+    _validate_spots(v, _parse_json_field(form.get("spots"), "spots", "meetup spots"))
+    return v
+
+
+def _uploaded_files():
+    files = [f for f in request.files.getlist("images") if f and f.filename]
+    if len(files) > current_app.config["MAX_IMAGES"]:
+        raise ApiError(400, f"You can upload at most {current_app.config['MAX_IMAGES']} photos.",
+                       {"images": "Too many photos."})
+    return files
+
+
+def _detail_json(db, row):
+    uid = g.user["id"]
+    data = listing_json(row, uid, images=listing_images(db, row["id"]))
+    if row["seller_id"] == uid:
+        data["inquiries"] = db.execute(
+            "SELECT COUNT(*) FROM conversations WHERE listing_id = ? AND last_message_at IS NOT NULL",
+            (row["id"],)).fetchone()[0]
+        data["conversation_id"] = None
+    else:
+        conv = db.execute("SELECT id FROM conversations WHERE listing_id = ? AND buyer_id = ?",
+                          (row["id"], uid)).fetchone()
+        data["conversation_id"] = conv["id"] if conv else None
+        data["has_reported"] = db.execute(
+            "SELECT 1 FROM reports WHERE listing_id = ? AND reporter_id = ? AND status = 'open'",
+            (row["id"], uid)).fetchone() is not None
+    return data
+
+
+# ------------------------------------------------------------------ browse
+
+@bp.get("")
+@login_required
+def browse():
+    args = request.args
+    params = {"uid": g.user["id"], "now": now_iso()}
+    where = [PUBLICLY_VISIBLE]
+
+    category = args.get("category", "").strip()
+    if category and category != "All":
+        if category not in CATEGORIES:
+            raise ApiError(400, "Unknown category.")
+        where.append("l.category = :category")
+        params["category"] = category
+
+    q = " ".join(args.get("q", "").split())[:100]
+    if q:
+        terms = q.split(" ")[:8]
+        for i, term in enumerate(terms):
+            key = f"q{i}"
+            where.append(f"(l.title LIKE :{key} ESCAPE '\\' OR l.category LIKE :{key} ESCAPE '\\' "
+                         f"OR l.description LIKE :{key} ESCAPE '\\')")
+            params[key] = like_pattern(term)
+
+    if args.get("available") in ("1", "true"):
+        where.append("l.status = 'active'")
+
+    for bound, op in (("min_price", ">="), ("max_price", "<=")):
+        raw = args.get(bound, "").strip()
+        if raw:
+            if not raw.isdigit():
+                raise ApiError(400, "Price filters must be whole numbers.")
+            where.append(f"l.price {op} :{bound}")
+            params[bound] = int(raw)
+
+    sort = SORTS.get(args.get("sort", "newest"), SORTS["newest"])
+    try:
+        page = max(1, int(args.get("page", 1)))
+        per_page = min(60, max(1, int(args.get("per_page", 24))))
+    except ValueError:
+        raise ApiError(400, "Invalid page.")
+
+    db = get_db()
+    where_sql = " AND ".join(where)
+    total = db.execute(
+        f"SELECT COUNT(*) FROM listings l JOIN users u ON u.id = l.seller_id WHERE {where_sql}", params
+    ).fetchone()[0]
+    params.update(limit=per_page, offset=(page - 1) * per_page)
+    rows = db.execute(LISTING_SELECT + f" WHERE {where_sql} ORDER BY {sort} LIMIT :limit OFFSET :offset",
+                      params).fetchall()
+    return jsonify({
+        "listings": [listing_json(r, g.user["id"]) for r in rows],
+        "total": total, "page": page, "per_page": per_page,
+        "pages": max(1, math.ceil(total / per_page)),
+        "has_more": page * per_page < total,
+    })
+
+
+# ------------------------------------------------------------------ detail
+
+@bp.get("/<int:listing_id>")
+@login_required
+def detail(listing_id):
+    db = get_db()
+    row = _load(db, listing_id, allow_removed=True)
+    if row["seller_id"] != g.user["id"]:
+        cur = db.execute("INSERT OR IGNORE INTO listing_views (listing_id, user_id) VALUES (?, ?)",
+                         (listing_id, g.user["id"]))
+        if cur.rowcount == 1:
+            db.execute("UPDATE listings SET views = views + 1 WHERE id = ?", (listing_id,))
+        db.commit()
+        row = fetch_listing(db, listing_id, g.user["id"], now_iso())
+    return jsonify({"listing": _detail_json(db, row)})
+
+
+# ------------------------------------------------------------------ create / edit
+
+@bp.post("")
+@login_required
+def create():
+    v = _validate_listing_form(request.form, with_duration=True)
+    files = _uploaded_files()
+    if not files:
+        v.error("images", "Please add at least one photo.")
+    clean = v.check()
+
+    urls = save_images(files)
+    db = get_db()
+    try:
+        now = utcnow()
+        cur = db.execute(
+            """INSERT INTO listings (seller_id, title, description, price, category, condition, icon, spots,
+                                     duration_days, created_at, updated_at, expires_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (g.user["id"], clean["title"], clean.get("description", ""), clean["price"], clean["category"],
+             clean["condition"], CATEGORY_ICONS[clean["category"]], json.dumps(clean["spots"]),
+             clean["duration"], iso(now), iso(now), iso(now + timedelta(days=clean["duration"]))),
+        )
+        listing_id = cur.lastrowid
+        db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
+                       [(listing_id, url, i) for i, url in enumerate(urls)])
+        db.commit()
+    except Exception:
+        db.rollback()
+        delete_image_files(urls)
+        raise
+    row = fetch_listing(db, listing_id, g.user["id"], now_iso())
+    return jsonify({"listing": _detail_json(db, row)}), 201
+
+
+@bp.put("/<int:listing_id>")
+@login_required
+def update(listing_id):
+    db = get_db()
+    row = _load(db, listing_id, owner=True)
+    v = _validate_listing_form(request.form, with_duration=False)
+    keep_raw = _parse_json_field(request.form.get("keep_images"), "images", "photo list")
+    existing = {img["id"]: img["url"] for img in listing_images(db, listing_id)}
+    keep = []
+    for item in keep_raw:
+        try:
+            image_id = int(item)
+        except (TypeError, ValueError):
+            raise ApiError(400, "Invalid photo list.", {"images": "Invalid photo list."})
+        if image_id not in existing:
+            raise ApiError(400, "One of the photos no longer exists. Reload the page and try again.",
+                           {"images": "Unknown photo."})
+        if image_id not in keep:
+            keep.append(image_id)
+    files = _uploaded_files()
+    total = len(keep) + len(files)
+    if total == 0:
+        v.error("images", "Please keep or add at least one photo.")
+    elif total > current_app.config["MAX_IMAGES"]:
+        v.error("images", f"A listing can have at most {current_app.config['MAX_IMAGES']} photos.")
+    clean = v.check()
+
+    new_urls = save_images(files)
+    removed_urls = [url for image_id, url in existing.items() if image_id not in keep]
+    try:
+        db.execute(
+            """UPDATE listings SET title = ?, description = ?, price = ?, category = ?, condition = ?, icon = ?,
+                                   spots = ?, updated_at = ? WHERE id = ?""",
+            (clean["title"], clean.get("description", ""), clean["price"], clean["category"], clean["condition"],
+             CATEGORY_ICONS[clean["category"]], json.dumps(clean["spots"]), now_iso(), listing_id))
+        db.execute("DELETE FROM listing_images WHERE listing_id = ?", (listing_id,))
+        ordered = [existing[i] for i in keep] + new_urls
+        db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
+                       [(listing_id, url, i) for i, url in enumerate(ordered)])
+        db.commit()
+    except Exception:
+        db.rollback()
+        delete_image_files(new_urls)
+        raise
+    delete_image_files(removed_urls)
+    row = fetch_listing(db, listing_id, g.user["id"], now_iso())
+    return jsonify({"listing": _detail_json(db, row)})
+
+
+# ------------------------------------------------------------------ lifecycle
+
+@bp.post("/<int:listing_id>/sold")
+@login_required
+def mark_sold(listing_id):
+    db = get_db()
+    row = _load(db, listing_id, owner=True)
+    if row["state"] == "sold":
+        raise ApiError(400, "This listing is already marked as sold.")
+    now = now_iso()
+    db.execute("UPDATE listings SET status = 'sold', sold_at = ?, updated_at = ? WHERE id = ?",
+               (now, now, listing_id))
+    db.commit()
+    return jsonify({"listing": _detail_json(db, fetch_listing(db, listing_id, g.user["id"], now_iso()))})
+
+
+@bp.post("/<int:listing_id>/relist")
+@login_required
+def relist(listing_id):
+    """Put a sold or expired listing back on the market for a new duration."""
+    db = get_db()
+    row = _load(db, listing_id, owner=True)
+    if row["state"] == "active":
+        raise ApiError(400, "This listing is already live.")
+    v = Validator(json_body())
+    v.choice("duration", "Listing duration", DURATIONS)
+    clean = v.check()
+    now = utcnow()
+    db.execute(
+        """UPDATE listings SET status = 'active', sold_at = NULL, duration_days = ?, expires_at = ?, updated_at = ?
+           WHERE id = ?""",
+        (clean["duration"], iso(now + timedelta(days=clean["duration"])), iso(now), listing_id))
+    db.commit()
+    return jsonify({"listing": _detail_json(db, fetch_listing(db, listing_id, g.user["id"], now_iso()))})
+
+
+@bp.delete("/<int:listing_id>")
+@login_required
+def delete(listing_id):
+    db = get_db()
+    _load(db, listing_id, owner=True, allow_removed=True)
+    urls = [img["url"] for img in listing_images(db, listing_id)]
+    db.execute("DELETE FROM listings WHERE id = ?", (listing_id,))
+    db.commit()
+    delete_image_files(urls)
+    return jsonify({"ok": True})
+
+
+# ------------------------------------------------------------------ watchlist
+
+@bp.post("/<int:listing_id>/save")
+@login_required
+def save(listing_id):
+    db = get_db()
+    row = _load(db, listing_id)
+    if row["seller_id"] == g.user["id"]:
+        raise ApiError(400, "You can't save your own listing.")
+    db.execute("INSERT OR IGNORE INTO saved_listings (user_id, listing_id, created_at) VALUES (?,?,?)",
+               (g.user["id"], listing_id, now_iso()))
+    db.commit()
+    return jsonify({"saved": True})
+
+
+@bp.delete("/<int:listing_id>/save")
+@login_required
+def unsave(listing_id):
+    db = get_db()
+    db.execute("DELETE FROM saved_listings WHERE user_id = ? AND listing_id = ?", (g.user["id"], listing_id))
+    db.commit()
+    return jsonify({"saved": False})
+
+
+# ------------------------------------------------------------------ reports
+
+@bp.post("/<int:listing_id>/report")
+@login_required
+def report(listing_id):
+    db = get_db()
+    row = _load(db, listing_id)
+    if row["seller_id"] == g.user["id"]:
+        raise ApiError(400, "You can't report your own listing.")
+    v = Validator(json_body())
+    v.choice("reason", "Reason", REPORT_REASONS)
+    v.string("details", "Details", *LIMITS["report_details"], required=False, multiline=True)
+    clean = v.check()
+    if db.execute("SELECT 1 FROM reports WHERE listing_id = ? AND reporter_id = ? AND status = 'open'",
+                  (listing_id, g.user["id"])).fetchone():
+        raise ApiError(409, "You have already reported this listing. Our moderators are reviewing it.")
+    db.execute("INSERT INTO reports (listing_id, reporter_id, reason, details, created_at) VALUES (?,?,?,?,?)",
+               (listing_id, g.user["id"], clean["reason"], clean.get("details", ""), now_iso()))
+    db.commit()
+    return jsonify({"ok": True}), 201

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Listing &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+<div id="bcrumb" style="background:var(--sf);border-bottom:1px solid var(--bd);padding:.46rem 1.2rem;font-size:.78rem;color:var(--tx3);">
+  <a href="index.html" style="color:var(--pr);">Marketplace</a> &rsaquo;
+  <a id="bccat" href="index.html" style="color:var(--pr);"></a> &rsaquo; <span id="bctitle" style="color:var(--tx);"></span>
+</div>
+<div class="wrap">
+  <div class="dlay" id="det">
+    <div class="loading" style="grid-column:1/-1;"><span class="spin"></span></div>
+  </div>
+</div>
+
+<!-- Report -->
+<div class="mov" id="rep-mdl">
+  <div class="mdl">
+    <div class="mhd"><h3>Report Listing</h3><button class="mx" data-close="rep-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <div class="fg"><label class="lbl" for="rep-reason">Reason</label><select class="fc" id="rep-reason"></select></div>
+      <div class="fg"><label class="lbl" for="rep-details">Details (optional)</label>
+        <textarea class="fc" id="rep-details" rows="2" maxlength="1000" placeholder="Describe the issue&hellip;"></textarea></div>
+      <p class="hint">Reports are reviewed by the marketplace moderators. The seller won't see who reported.</p>
+    </div>
+    <div class="mft">
+      <button class="btn btn-gh" data-close="rep-mdl">Cancel</button>
+      <button class="btn btn-er" id="rep-submit">Submit</button>
+    </div>
+  </div>
+</div>
+
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/listing-actions.js"></script>
+<script src="js/pages/listing-detail.js"></script>
+</body>
+</html>

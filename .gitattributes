@@ -1,0 +1,12 @@
+# Normalize line endings in the repo; files that run on Linux must stay LF even on Windows
+# checkouts (a CRLF in a shell script or in EC2 user data breaks it).
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+.env.example text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary

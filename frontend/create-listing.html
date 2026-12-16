@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Sell an Item &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+
+<div class="wrap">
+  <div style="margin-bottom:1.1rem;">
+    <h1 class="page-title" id="pghead">List an Item for Sale</h1>
+    <p class="page-sub" id="pgsub">Reach verified GIKI students. Go live in under 2 minutes.</p>
+  </div>
+  <div class="steps">
+    <div class="step act" id="st1"><div class="stn">1</div><div class="stl">Item Info</div></div>
+    <div class="step" id="st2"><div class="stn">2</div><div class="stl">Photos &amp; Price</div></div>
+    <div class="step" id="st3"><div class="stn">3</div><div class="stl">Meetup &amp; Publish</div></div>
+  </div>
+  <div id="draftbar" style="display:none;background:#FFFBF0;border:1px solid #FDE68A;border-left:4px solid var(--ac);border-radius:var(--rsm);padding:.52rem .82rem;font-size:.78rem;color:var(--ac);margin-bottom:.85rem;font-weight:500;">
+    <span id="drafttext">&#10003; Draft auto-saved</span>
+    <button id="draftdiscard" type="button" style="float:right;color:var(--pr);font-weight:600;font-size:.76rem;" hidden>Discard draft</button>
+  </div>
+  <div class="cl-grid" style="display:grid;grid-template-columns:1fr 295px;gap:1.05rem;align-items:start;">
+    <div>
+      <!-- STEP 1 -->
+      <div id="pan1" class="card" style="padding:1.35rem;">
+        <h3 style="font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;margin-bottom:1rem;">Step 1 &mdash; Item Information</h3>
+        <div class="fg"><label class="lbl" for="icat">Category <span class="req">*</span></label>
+          <select class="fc" id="icat"><option value="">Select category&hellip;</option></select>
+          <div class="ferr" id="ecat"></div></div>
+        <div class="fg"><label class="lbl" for="ititl">Item Title <span class="req">*</span></label>
+          <input type="text" class="fc" id="ititl" maxlength="80" placeholder="e.g. Calculus 8th Edition">
+          <div class="hint"><span id="tcc">0</span>/80 characters</div>
+          <div class="ferr" id="etitl"></div></div>
+        <div class="fg"><label class="lbl" for="idesc">Description</label>
+          <textarea class="fc" id="idesc" rows="3" maxlength="2000" placeholder="Describe condition, defects, reason for selling&hellip;"></textarea>
+          <div class="hint" style="color:var(--ac);font-weight:500;">Listings with descriptions get 2&times; more enquiries</div>
+          <div class="ferr" id="edesc"></div></div>
+        <div class="fg"><label class="lbl" for="icond">Condition <span class="req">*</span></label>
+          <select class="fc" id="icond"><option value="">Select condition&hellip;</option></select>
+          <div class="ferr" id="econd"></div></div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="btn btn-pr" data-step="2">Next: Photos &amp; Price &rarr;</button></div>
+      </div>
+      <!-- STEP 2 -->
+      <div id="pan2" class="card" style="display:none;padding:1.35rem;">
+        <h3 style="font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;margin-bottom:1rem;">Step 2 &mdash; Photos &amp; Price</h3>
+        <div class="fg"><label class="lbl">Photos <span class="req">*</span></label>
+          <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
+          <div class="upz" id="upz" role="button" tabindex="0"><div class="ui">&#128247;</div>
+            <p>Tap to upload &mdash; any photo from your device (up to 5)</p></div>
+          <div class="thmb-g" id="thumbs"></div>
+          <div class="hint">The first photo is the cover. Remove a photo with &#10005;.</div>
+          <div class="ferr" id="ephoto"></div></div>
+        <div class="fg"><label class="lbl" for="ipric">Asking Price (Rs.) <span class="req">*</span></label>
+          <input type="number" class="fc" id="ipric" placeholder="e.g. 800" min="1" max="10000000" step="1" inputmode="numeric">
+          <div class="ferr" id="epric"></div></div>
+        <div style="display:flex;justify-content:space-between;">
+          <button class="btn btn-gh" data-step="1">&larr; Back</button>
+          <button class="btn btn-pr" data-step="3">Next: Meetup &amp; Publish &rarr;</button></div>
+      </div>
+      <!-- STEP 3 -->
+      <div id="pan3" class="card" style="display:none;padding:1.35rem;">
+        <h3 style="font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;margin-bottom:1rem;">Step 3 &mdash; Meetup &amp; Publish</h3>
+        <div class="fg"><label class="lbl">Preferred Meetup Spots <span class="req">*</span></label>
+          <p style="font-size:.78rem;color:var(--tx3);margin-bottom:.5rem;">Click to select up to 3 safe campus locations</p>
+          <div class="spgr" id="ssel"></div>
+          <div style="display:flex;gap:.4rem;margin-top:.5rem;">
+            <input type="text" class="fc" id="custspot" placeholder="Custom spot (e.g. Block C Gate)" maxlength="40" style="flex:1;padding:.46rem .75rem;font-size:.82rem;">
+            <button class="btn btn-gh" type="button" id="addspot" style="white-space:nowrap;padding:.46rem .9rem;font-size:.82rem;">+ Add</button>
+          </div>
+          <div class="ferr" id="espot"></div></div>
+        <div class="fg" id="durwrap"><label class="lbl" for="idur">Listing Duration</label>
+          <select class="fc" id="idur"></select>
+          <div class="ferr" id="edur"></div></div>
+        <div id="summ" style="background:var(--sf2);border-radius:var(--rmd);padding:.82rem;margin-bottom:1rem;">
+          <p style="font-size:.81rem;font-weight:600;margin-bottom:.4rem;">Listing Summary</p>
+          <div id="sumcon" style="font-size:.79rem;color:var(--tx2);line-height:1.8;"></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <button class="btn btn-gh" data-step="2">&larr; Back</button>
+          <button class="btn btn-ac btn-lg" id="pbtn">&#128640; Publish Listing</button></div>
+      </div>
+    </div>
+    <!-- PREVIEW PANEL -->
+    <div class="cl-prev" style="position:sticky;top:calc(var(--nh) + .9rem);">
+      <p style="font-size:.73rem;font-weight:600;color:var(--tx3);margin-bottom:.4rem;text-transform:uppercase;letter-spacing:.06em;">Live Preview</p>
+      <div class="card">
+        <div class="ci" style="background:var(--sf2);" id="pimg"><span class="fb" id="picon" style="opacity:.28;">&#128230;</span></div>
+        <div class="cb"><div id="pbdg" style="margin-bottom:.3rem;"></div>
+          <div class="ct" id="ptitl" style="color:var(--tx3);font-style:italic;">Your title here&hellip;</div>
+          <div class="cp" id="ppric" style="color:var(--tx3);">Rs. &mdash;</div></div>
+      </div>
+      <div style="margin-top:.58rem;padding:.62rem;background:var(--sf2);border-radius:var(--rsm);font-size:.73rem;color:var(--tx2);line-height:1.7;">
+        &#10003; Visible to all verified GIKI students<br>&#128274; Your email is only shown to people you chat with<br>&#128276; Unread messages show on the Messages tab</div>
+    </div>
+  </div>
+</div>
+
+<div class="mov" id="ok-mdl">
+  <div class="mdl">
+    <div class="mbd" style="text-align:center;padding:1.9rem;">
+      <div style="font-size:2.8rem;margin-bottom:.6rem;">&#127881;</div>
+      <h3 style="font-family:'Playfair Display',serif;font-size:1.18rem;font-weight:700;margin-bottom:.42rem;" id="ok-title">Listing Published!</h3>
+      <p style="font-size:.83rem;color:var(--tx2);margin-bottom:1.3rem;" id="ok-text">Your item is now live and visible to all GIKI students.</p>
+      <div style="display:flex;flex-direction:column;gap:.5rem;">
+        <a class="btn btn-pr btn-fw" id="ok-view" href="index.html">View Listing</a>
+        <a class="btn btn-gh btn-fw" href="index.html">View Marketplace</a>
+        <a class="btn btn-gh btn-fw" href="profile.html#listings">My Listings</a>
+      </div>
+    </div>
+  </div>
+</div>
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/create-listing.js"></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Profile &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+
+<div class="phd" style="background:linear-gradient(135deg,#5C1414,#7B1C1C);">
+  <div style="max-width:1200px;margin:0 auto;display:flex;align-items:flex-end;gap:1.35rem;flex-wrap:wrap;">
+    <div style="width:74px;height:74px;border-radius:50%;background:rgba(255,255,255,.2);
+        border:3px solid rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;
+        font-size:1.9rem;font-weight:700;color:#fff;flex-shrink:0;" id="profav">&nbsp;</div>
+    <div style="flex:1;min-width:220px;">
+      <div style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;">
+        <h2 style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="profnm">&nbsp;</h2>
+        <span class="vrf" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);">&#10003; GIKI Verified</span>
+        <span class="vrf" id="profadmin" hidden style="background:var(--ac);color:#fff;">Admin</span>
+      </div>
+      <p style="opacity:.75;font-size:.86rem;margin-top:.18rem;" id="profdept">&nbsp;</p>
+      <p style="opacity:.85;font-size:.84rem;margin-top:.3rem;white-space:pre-wrap;max-width:640px;" id="profbio"></p>
+      <div style="display:flex;gap:1.35rem;margin-top:.65rem;flex-wrap:wrap;">
+        <div><div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="mylistcnt">&ndash;</div><div style="font-size:.7rem;opacity:.7;">Active Listings</div></div>
+        <div><div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="soldcnt">&ndash;</div><div style="font-size:.7rem;opacity:.7;">Sold</div></div>
+        <div><div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="rateval">&ndash;</div><div style="font-size:.7rem;opacity:.7;">Rating</div></div>
+        <div><div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="sincev">&ndash;</div><div style="font-size:.7rem;opacity:.7;">Member Since</div></div>
+      </div>
+    </div>
+    <div id="profacts" style="display:flex;gap:.5rem;"></div>
+  </div>
+</div>
+<div class="wrap">
+  <div class="ptabs" role="tablist">
+    <button class="ptab on" data-tab="listings" role="tab" id="tab-listings">My Listings</button>
+    <button class="ptab" data-tab="saved" role="tab" id="tab-saved">Saved Items</button>
+    <button class="ptab" data-tab="reviews" role="tab" id="tab-reviews">Reviews</button>
+  </div>
+  <div class="ptp on" id="p-listings">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.9rem;gap:.6rem;flex-wrap:wrap;">
+      <p style="font-size:.83rem;color:var(--tx3);" id="mylistlbl">&nbsp;</p>
+      <div style="display:flex;gap:.5rem;align-items:center;">
+        <select id="lfilter" class="fc" style="width:auto;padding:.3rem .6rem;font-size:.78rem;" hidden aria-label="Filter listings">
+          <option value="all">All</option><option value="active">Active</option><option value="sold">Sold</option>
+          <option value="expired">Expired</option><option value="removed">Removed</option>
+        </select>
+        <a href="create-listing.html" class="btn btn-pr btn-sm" id="newbtn" hidden>+ New Listing</a>
+      </div>
+    </div>
+    <div class="grid" id="mygrid"><div class="loading"><span class="spin"></span></div></div>
+  </div>
+  <div class="ptp" id="p-saved">
+    <div class="grid" id="savedgrid"><div class="loading"><span class="spin"></span></div></div>
+  </div>
+  <div class="ptp" id="p-reviews">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.9rem;gap:.6rem;flex-wrap:wrap;">
+      <p style="font-size:.83rem;color:var(--tx3);" id="revlbl">Reviews</p>
+      <button class="btn btn-pr btn-sm" id="revbtn">&#9998; Review a Seller</button>
+    </div>
+    <div id="revlist"><div class="loading"><span class="spin"></span></div></div>
+  </div>
+</div>
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/listing-actions.js"></script>
+<script src="js/pages/profile.js"></script>
+</body>
+</html>

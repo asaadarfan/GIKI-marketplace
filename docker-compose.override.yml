@@ -1,0 +1,6 @@
+# Local development only: build the app image from this folder.
+# Docker Compose merges this file automatically when it sits next to docker-compose.yml.
+# It is NOT copied to the server, so production only ever pulls the image built by CI.
+services:
+  app:
+    build: .

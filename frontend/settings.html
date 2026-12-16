@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Account Settings &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+<div class="wrap">
+  <div style="margin-bottom:1.1rem;">
+    <h1 class="page-title">Account Settings</h1>
+    <p class="page-sub">Manage your profile, password and account.</p>
+  </div>
+  <div class="set-grid">
+    <form class="card set-card" id="pform" novalidate>
+      <h3>Profile</h3>
+      <div class="fg"><label class="lbl" for="s-email">GIKI Email</label>
+        <input class="fc" id="s-email" disabled>
+        <div class="hint">Your email can't be changed. It's shown only to people you chat with.</div></div>
+      <div class="fg"><label class="lbl" for="s-name">Full Name <span class="req">*</span></label>
+        <input class="fc" id="s-name" maxlength="60" autocomplete="name"><div class="ferr" id="s-name-e"></div></div>
+      <div class="two-col" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem;">
+        <div class="fg"><label class="lbl" for="s-dept">Department</label><select class="fc" id="s-dept"></select><div class="ferr" id="s-dept-e"></div></div>
+        <div class="fg"><label class="lbl" for="s-year">Year</label><select class="fc" id="s-year"></select><div class="ferr" id="s-year-e"></div></div>
+      </div>
+      <div class="fg"><label class="lbl" for="s-bio">Bio</label>
+        <textarea class="fc" id="s-bio" maxlength="300" rows="3" placeholder="A line about you, e.g. what you usually sell or when you're on campus"></textarea>
+        <div class="hint"><span id="s-bio-c">0</span>/300</div><div class="ferr" id="s-bio-e"></div></div>
+      <div style="display:flex;justify-content:flex-end;gap:.5rem;">
+        <a href="profile.html" class="btn btn-gh">View Profile</a>
+        <button class="btn btn-pr" id="s-save" type="submit">Save Profile</button>
+      </div>
+    </form>
+
+    <div style="display:flex;flex-direction:column;gap:1.05rem;">
+      <form class="card set-card" id="pwform" novalidate>
+        <h3>Change Password</h3>
+        <div class="fg"><label class="lbl" for="pw-cur">Current Password</label>
+          <input type="password" class="fc" id="pw-cur" autocomplete="current-password"><div class="ferr" id="pw-cur-e"></div></div>
+        <div class="fg"><label class="lbl" for="pw-new">New Password</label>
+          <input type="password" class="fc" id="pw-new" autocomplete="new-password" placeholder="Min 8 characters, letters &amp; numbers"><div class="ferr" id="pw-new-e"></div></div>
+        <div class="fg"><label class="lbl" for="pw-new2">Confirm New Password</label>
+          <input type="password" class="fc" id="pw-new2" autocomplete="new-password"><div class="ferr" id="pw-new2-e"></div></div>
+        <p class="hint" style="margin-bottom:.8rem;">Changing your password signs you out on every other device.</p>
+        <div style="display:flex;justify-content:flex-end;"><button class="btn btn-pr" id="pw-save" type="submit">Update Password</button></div>
+      </form>
+
+      <div class="card set-card">
+        <h3>Sessions</h3>
+        <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;">Signed in on a shared or lab computer? Sign out everywhere except here.</p>
+        <button class="btn btn-gh" id="outothers" type="button">Sign out of other devices</button>
+      </div>
+
+      <form class="card set-card danger-zone" id="delform" novalidate>
+        <h3 style="color:var(--er);">Delete Account</h3>
+        <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;">Permanently deletes your account, your listings and photos, your conversations and the reviews you received. Reviews you wrote stay, under your name.</p>
+        <div class="fg"><label class="lbl" for="del-pw">Confirm with your password</label>
+          <input type="password" class="fc" id="del-pw" autocomplete="current-password"><div class="ferr" id="del-pw-e"></div></div>
+        <div style="display:flex;justify-content:flex-end;"><button class="btn btn-er" id="del-btn" type="submit">Delete My Account</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Admin &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+<div class="wrap" id="adminwrap">
+  <div style="margin-bottom:1.1rem;">
+    <h1 class="page-title">&#128737; Admin Dashboard</h1>
+    <p class="page-sub">Moderate reports, manage users and listings.</p>
+  </div>
+  <div class="stat-row" id="stats"></div>
+  <div class="ptabs" role="tablist">
+    <button class="ptab on" data-tab="reports" id="tab-reports">Reports</button>
+    <button class="ptab" data-tab="users" id="tab-users">Users</button>
+    <button class="ptab" data-tab="listings" id="tab-listings">Listings</button>
+  </div>
+
+  <div class="ptp on" id="p-reports">
+    <div class="tbl-tools">
+      <select class="fc" id="rep-status" style="width:auto;" aria-label="Report status">
+        <option value="open">Open</option><option value="resolved">Resolved</option>
+        <option value="dismissed">Dismissed</option><option value="all">All</option>
+      </select>
+    </div>
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Reported</th><th>Listing</th><th>Reason</th><th>Reporter</th><th>Status</th><th>Actions</th>
+    </tr></thead><tbody id="rep-body"></tbody></table></div>
+  </div>
+
+  <div class="ptp" id="p-users">
+    <div class="tbl-tools"><input class="fc" id="user-q" type="search" placeholder="Search name or email&hellip;" aria-label="Search users"></div>
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>User</th><th>Dept</th><th>Role</th><th>Status</th><th>Listings</th><th>Open reports</th><th>Joined</th><th>Last sign-in</th><th>Actions</th>
+    </tr></thead><tbody id="user-body"></tbody></table></div>
+  </div>
+
+  <div class="ptp" id="p-listings">
+    <div class="tbl-tools">
+      <input class="fc" id="lst-q" type="search" placeholder="Search title or seller&hellip;" aria-label="Search listings">
+      <select class="fc" id="lst-state" style="width:auto;" aria-label="Listing state">
+        <option value="">All states</option><option value="active">Active</option><option value="sold">Sold</option>
+        <option value="expired">Expired</option><option value="removed">Removed</option>
+      </select>
+    </div>
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Listing</th><th>Seller</th><th>Price</th><th>State</th><th>Posted</th><th>Actions</th>
+    </tr></thead><tbody id="lst-body"></tbody></table></div>
+  </div>
+</div>
+
+<div class="mov" id="rm-mdl">
+  <div class="mdl" style="max-width:420px;">
+    <div class="mhd"><h3>Remove Listing</h3><button class="mx" data-close="rm-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.7rem;" id="rm-text"></p>
+      <div class="fg"><label class="lbl" for="rm-reason">Reason (shown to the seller)</label>
+        <input class="fc" id="rm-reason" maxlength="200" placeholder="e.g. Prohibited item"><div class="ferr" id="rm-reason-e"></div></div>
+    </div>
+    <div class="mft"><button class="btn btn-gh" data-close="rm-mdl">Cancel</button><button class="btn btn-er" id="rm-submit">Remove</button></div>
+  </div>
+</div>
+
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/admin.js"></script>
+</body>
+</html>

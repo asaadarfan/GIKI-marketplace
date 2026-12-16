@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Messages &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+
+<div class="wrap" style="padding-top:1rem;padding-bottom:1rem;">
+  <div style="margin-bottom:1rem;"><h1 class="page-title">Messages</h1>
+    <p class="page-sub">Your conversations with buyers and sellers.</p></div>
+  <div class="mlay" id="mlay">
+    <div class="clist" id="clist"><div class="loading"><span class="spin"></span></div></div>
+    <div class="cpan" id="cpan">
+      <div class="empty-ch"><div style="font-size:2.5rem;opacity:.35;margin-bottom:.5rem;">&#128172;</div>
+        <p style="font-size:.87rem;">Select a conversation to start chatting</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- Schedule meetup -->
+<div class="mov" id="meet-mdl">
+  <div class="mdl">
+    <div class="mhd"><h3>Schedule Meetup</h3><button class="mx" data-close="meet-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <p style="font-size:.82rem;color:var(--tx2);margin-bottom:.82rem;">Choose a safe campus spot and propose a time. The other person can accept or decline.</p>
+      <div class="fg"><label class="lbl">Campus Spot <span class="req">*</span></label>
+        <div class="spgr" id="spot-pick"></div>
+        <div class="ferr" id="meet-spot-e"></div></div>
+      <div class="fg" style="margin-top:.62rem;"><label class="lbl" for="meetdt">Date &amp; Time <span class="req">*</span></label>
+        <input type="datetime-local" id="meetdt" class="fc">
+        <div class="ferr" id="meetdt-e"></div></div>
+    </div>
+    <div class="mft">
+      <button class="btn btn-gh" data-close="meet-mdl">Cancel</button>
+      <button class="btn btn-pr" id="meet-submit">Send Proposal</button>
+    </div>
+  </div>
+</div>
+
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/messages.js"></script>
+</body>
+</html>
