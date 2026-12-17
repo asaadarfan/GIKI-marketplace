@@ -43,3 +43,7 @@ html,body{height:100%;overflow-y:auto;}
 .reg-bd{padding:1.35rem;}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;}
 @media(max-width:640px){.page-wrap{grid-template-columns:1fr;}.left{display:none;}.right{padding:1.5rem 1.2rem;align-items:flex-start;padding-top:2rem;}}
+.reg-ov{overflow-y:auto;}
+.reg-box{margin:auto;}
+.ok-msg{background:#F0FDF4;border:1px solid #86EFAC;border-radius:8px;padding:.65rem .88rem;font-size:.82rem;color:#166534;margin-bottom:.9rem;}
+.code-in{font-size:1.5rem!important;letter-spacing:.45em;text-align:center;font-weight:600;padding-left:calc(.86rem + .45em)!important;}

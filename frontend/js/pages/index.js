@@ -56,8 +56,12 @@
       $("rescnt").textContent = r.total + " listing" + (r.total !== 1 ? "s" : "");
       $("moreWrap").hidden = !r.has_more;
       if (!listings.length) {
-        $("grid").innerHTML = GIKI.emptyState("&#128269;", "No listings found",
-          state.q || state.cat !== "All" || state.available ? "Try a different category or clear your search." :
+        $("grid").innerHTML = state.q ?
+          GIKI.emptyState("&#128269;", "No listings found for “" + state.q + "”",
+            'Nobody is selling this right now.<br><a class="btn btn-pr btn-sm" style="margin-top:.7rem;" href="wanted.html?title=' +
+            encodeURIComponent(state.q) + '">Post a wanted request</a>') :
+          GIKI.emptyState("&#128269;", "No listings found",
+          state.cat !== "All" || state.available ? "Try a different category or clear the filters." :
             'Nothing for sale yet. <a href="create-listing.html" style="color:var(--pr);font-weight:600;">List the first item</a>!');
         return;
       }
@@ -78,6 +82,10 @@
   }
 
   GIKI.boot({ active: "index.html" }).then(function (user) {
+    GIKI.api("GET", "/clear-outs").then(function (r) {
+      $("co-count").textContent = r.sales.length;
+      $("co-count").hidden = !r.sales.length;
+    }).catch(function () { /* the link works without the number */ });
     $("hello").textContent = "Welcome, " + user.name.split(" ")[0];
     var qp = new URLSearchParams(window.location.search);
     state.q = (qp.get("q") || "").trim().slice(0, 100);

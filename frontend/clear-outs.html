@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Clear-out Sales &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+
+<div class="wrap">
+  <!-- All sales -->
+  <div id="list-view" hidden>
+    <div class="head-row">
+      <div><h1 class="page-title">Clear-out Sales</h1>
+        <p class="page-sub">Leaving or moving room? Group your listings under one tag and pickup period.</p></div>
+      <button class="btn btn-pr" id="newbtn">+ New Clear-out Sale</button>
+    </div>
+    <div class="box-grid" id="sales"><div class="loading"><span class="spin"></span></div></div>
+    <div id="mine-wrap" hidden><h2 class="sec-title">Your clear-out sales</h2><div class="box-grid" id="mine"></div></div>
+  </div>
+  <!-- One sale -->
+  <div id="sale-view" hidden>
+    <p style="font-size:.8rem;margin-bottom:.6rem;"><a href="clear-outs.html" style="color:var(--pr);font-weight:600;">&larr; All clear-out sales</a></p>
+    <div class="head-row">
+      <div><h1 class="page-title" id="sale-tag"></h1><p class="page-sub" id="sale-info"></p></div>
+      <div id="sale-acts" style="display:flex;gap:.5rem;" hidden>
+        <button class="btn btn-gh btn-sm" id="editbtn">Edit</button>
+        <button class="btn btn-gh btn-sm" id="endbtn" style="color:var(--er);">End sale</button></div>
+    </div>
+    <div class="grid" id="sale-grid"></div>
+  </div>
+</div>
+
+<div class="mov" id="sale-mdl">
+  <form class="mdl" id="saleform" novalidate>
+    <div class="mhd"><h3 id="sale-title">New Clear-out Sale</h3><button type="button" class="mx" data-close="sale-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <div class="fg"><label class="lbl" for="f-tag">Tag <span class="req">*</span></label>
+        <input class="fc" id="f-tag" maxlength="40" placeholder="e.g. Graduating, everything must go"><div class="ferr" id="f-tag-e"></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem;">
+        <div class="fg"><label class="lbl" for="f-start">First pickup day <span class="req">*</span></label><input type="date" class="fc" id="f-start"><div class="ferr" id="f-start-e"></div></div>
+        <div class="fg"><label class="lbl" for="f-end">Last pickup day <span class="req">*</span></label><input type="date" class="fc" id="f-end"><div class="ferr" id="f-end-e"></div></div>
+      </div>
+      <div class="lbl" id="f-pick-lbl">Listings <span class="req">*</span></div>
+      <div class="pick" id="f-pick" role="group" aria-labelledby="f-pick-lbl"></div>
+      <div class="ferr" id="f-pick-e"></div>
+    </div>
+    <div class="mft"><button type="button" class="btn btn-gh" data-close="sale-mdl">Cancel</button><button class="btn btn-pr" id="f-save" type="submit">Save</button></div>
+  </form>
+</div>
+
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/clear-outs.js"></script>
+</body>
+</html>

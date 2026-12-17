@@ -1,15 +1,16 @@
 """GIKI Marketplace backend: a Flask JSON API that also serves the static frontend."""
 import os
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import config as cfg
+from . import mailer
 from .auth import LoginThrottle, load_current_user
 from .config import Config
 from .db import init_app as init_db_app
-from .db import init_db
+from .db import get_db, init_db
 from .seed import demo_logins
 from .utils import ApiError
 
@@ -28,34 +29,40 @@ def create_app(overrides=None, init_database=True):
         # (login throttling uses the IP; password-reset links use the scheme and host).
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
+    mailer.check_config(app)
 
     init_db_app(app)
     if init_database:
         init_db(app)
     app.extensions["login_throttle"] = LoginThrottle()
 
-    from .routes import admin, auth, listings, messages, reviews, users
-    for module in (auth, users, listings, messages, reviews, admin):
+    from .routes import admin, auth, clearouts, listings, messages, reviews, users, wanted
+    for module in (auth, users, listings, clearouts, wanted, messages, reviews, admin):
         app.register_blueprint(module.bp)
 
     @app.get("/api/meta")
     def meta():
-        """Fixed vocabularies, so the frontend never hard-codes them."""
+        """Vocabularies, so the frontend never hard-codes them."""
+        db = get_db()
+        categories = db.execute("SELECT name, icon, active FROM categories ORDER BY id").fetchall()
         return jsonify({
-            "categories": cfg.CATEGORIES,
-            "category_icons": cfg.CATEGORY_ICONS,
+            "categories": [c["name"] for c in categories if c["active"]],
+            "category_icons": {c["name"]: c["icon"] for c in categories},
             "conditions": cfg.CONDITIONS,
             "condition_hints": cfg.CONDITION_HINTS,
             "spots": cfg.SPOTS,
+            "meeting_points": cfg.MEETING_POINTS,
+            "prohibited_items": cfg.PROHIBITED_ITEMS,
             "departments": cfg.DEPARTMENTS,
             "years": cfg.YEARS,
             "durations": cfg.DURATIONS,
             "satisfaction": cfg.SATISFACTION,
             "report_reasons": cfg.REPORT_REASONS,
+            "user_report_reasons": cfg.USER_REPORT_REASONS,
             "email_domain": cfg.EMAIL_DOMAIN,
             "limits": {**cfg.LIMITS, "max_images": app.config["MAX_IMAGES"]},
             # Sign-in page "Test Accounts" buttons; empty on a production site.
-            "demo_logins": demo_logins(app.config["ADMIN_EMAIL"], app.config["ADMIN_PASSWORD"] is not None)
+            "demo_logins": demo_logins(db, app.config["ADMIN_EMAIL"], app.config["ADMIN_PASSWORD"] is not None)
             if app.config["SEED_DEMO"] else [],
         })
 
@@ -75,7 +82,9 @@ def create_app(overrides=None, init_database=True):
             load_current_user()
 
     @app.after_request
-    def security_headers(resp):
+    def finish(resp):
+        if g.get("mail_queued"):
+            mailer.wake.set()
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
@@ -89,7 +98,7 @@ def create_app(overrides=None, init_database=True):
 
     @app.errorhandler(ApiError)
     def handle_api_error(err):
-        body = {"error": err.message}
+        body = {"error": err.message, **err.extra}
         if err.fields:
             body["fields"] = err.fields
         return jsonify(body), err.status

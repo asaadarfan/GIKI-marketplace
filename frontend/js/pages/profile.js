@@ -20,8 +20,12 @@
     document.title = (isMe ? "My Profile" : u.name) + " — GIKI Marketplace";
     $("profav").textContent = u.initials;
     $("profnm").textContent = u.name + (isMe ? " (you)" : "");
-    $("profadmin").hidden = u.role !== "admin";
-    $("profdept").textContent = u.dept + " · Year " + u.year;
+    $("profadmin").hidden = u.role === "user";
+    $("profadmin").textContent = u.role === "admin" ? "Admin" : "Moderator";
+    $("profdept").textContent = GIKI.deptYear(u);
+    $("profphone").hidden = !u.phone;
+    $("profphone").innerHTML = u.phone ? '&#128222; <a href="tel:' + esc(u.phone) + '">' + esc(u.phone) + "</a>" +
+      (isMe ? ' <span style="opacity:.75;font-size:.76rem;">(visible to other students)</span>' : "") : "";
     $("profbio").textContent = u.bio || "";
     $("mylistcnt").textContent = u.active_listings;
     $("soldcnt").textContent = u.sold_count;
@@ -30,8 +34,15 @@
     if (isMe) {
       $("profacts").innerHTML = '<a href="settings.html" class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35);">&#9881; Edit Profile</a>';
     } else {
-      $("profacts").innerHTML = '<button class="btn btn-sm" id="revthis" style="background:var(--ac);color:#fff;border-color:var(--ac);">&#9998; Review ' + esc(u.name.split(" ")[0]) + "</button>";
+      $("profacts").innerHTML = '<button class="btn btn-sm" id="revthis" style="background:var(--ac);color:#fff;border-color:var(--ac);">&#9998; Review ' + esc(u.name.split(" ")[0]) + "</button>" +
+        '<button class="btn btn-sm" id="repthis"' + (u.has_reported ? " disabled" : "") + ' style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35);">&#128681; ' + (u.has_reported ? "Reported" : "Report") + "</button>";
       $("revthis").addEventListener("click", openReviewForProfile);
+      $("repthis").addEventListener("click", function () {
+        GIKI.openReport("Report " + u.name, "/users/" + u.id, GIKI.meta.user_report_reasons, function () {
+          profile.has_reported = true;
+          renderHeader();
+        });
+      });
     }
   }
 
@@ -141,11 +152,7 @@
     var id = Number(act.getAttribute("data-id"));
     var l = myListings.filter(function (x) { return x.id === id; })[0];
     if (!l) return;
-    var a = act.getAttribute("data-act"), result = null;
-    if (a === "sold") result = await GIKI.markSold(l);
-    else if (a === "relist") result = await GIKI.relist(l);
-    else if (a === "delete") result = await GIKI.deleteListing(l);
-    if (result) { loadListings(); refreshStats(); }
+    if (await GIKI.listingAction(act.getAttribute("data-act"), l)) { loadListings(); refreshStats(); }
   });
 
   document.addEventListener("giki:saved", function (e) {

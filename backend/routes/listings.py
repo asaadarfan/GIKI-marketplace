@@ -5,12 +5,13 @@ from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from ..auth import login_required
-from ..config import CATEGORIES, CATEGORY_ICONS, CONDITIONS, DURATIONS, LIMITS, REPORT_REASONS
+from ..auth import is_staff, login_required
+from ..config import CONDITIONS, DURATIONS, LIMITS, REPORT_REASONS
 from ..db import get_db
 from ..images import delete_image_files, save_images
+from ..moderation import report_reference
 from ..queries import LISTING_SELECT, PUBLICLY_VISIBLE, fetch_listing, listing_images, listing_json
-from ..utils import ApiError, Validator, iso, json_body, like_pattern, now_iso, utcnow
+from ..utils import ApiError, Validator, check_not_prohibited, iso, json_body, like_pattern, now_iso, utcnow
 
 bp = Blueprint("listings", __name__, url_prefix="/api/listings")
 
@@ -29,8 +30,7 @@ def _load(db, listing_id, *, owner=False, allow_removed=False):
     if row is None:
         raise ApiError(404, "Listing not found.")
     is_owner = row["seller_id"] == g.user["id"]
-    is_admin = g.user["role"] == "admin"
-    if not (is_owner or is_admin):
+    if not (is_owner or is_staff()):
         if row["state"] == "removed" or row["seller_status"] != "active":
             raise ApiError(404, "Listing not found.")
     if owner and not is_owner:
@@ -82,10 +82,18 @@ def _validate_spots(v, raw):
     return spots
 
 
-def _validate_listing_form(form, with_duration):
+def _category_icon(db, name):
+    return db.execute("SELECT icon FROM categories WHERE name = ?", (name,)).fetchone()["icon"]
+
+
+def _validate_listing_form(db, form, with_duration, current_category=None):
     v = Validator(form)
-    v.choice("category", "Category", CATEGORIES)
+    categories = [r["name"] for r in db.execute("SELECT name FROM categories WHERE active = 1 ORDER BY id")]
+    if current_category and current_category not in categories:
+        categories.append(current_category)  # an edit may keep a category that was deactivated since
+    v.choice("category", "Category", categories)
     v.string("title", "Title", *LIMITS["title"])
+    check_not_prohibited(v, "title")
     v.string("description", "Description", *LIMITS["description"], required=False, multiline=True)
     v.choice("condition", "Condition", CONDITIONS)
     v.integer("price", "Price", *LIMITS["price"])
@@ -106,6 +114,8 @@ def _uploaded_files():
 def _detail_json(db, row):
     uid = g.user["id"]
     data = listing_json(row, uid, images=listing_images(db, row["id"]))
+    if row["seller_phone"]:
+        data["seller"]["phone"] = row["seller_phone"]
     if row["seller_id"] == uid:
         data["inquiries"] = db.execute(
             "SELECT COUNT(*) FROM conversations WHERE listing_id = ? AND last_message_at IS NOT NULL",
@@ -127,12 +137,13 @@ def _detail_json(db, row):
 @login_required
 def browse():
     args = request.args
+    db = get_db()
     params = {"uid": g.user["id"], "now": now_iso()}
     where = [PUBLICLY_VISIBLE]
 
     category = args.get("category", "").strip()
     if category and category != "All":
-        if category not in CATEGORIES:
+        if not db.execute("SELECT 1 FROM categories WHERE name = ?", (category,)).fetchone():
             raise ApiError(400, "Unknown category.")
         where.append("l.category = :category")
         params["category"] = category
@@ -164,7 +175,6 @@ def browse():
     except ValueError:
         raise ApiError(400, "Invalid page.")
 
-    db = get_db()
     where_sql = " AND ".join(where)
     total = db.execute(
         f"SELECT COUNT(*) FROM listings l JOIN users u ON u.id = l.seller_id WHERE {where_sql}", params
@@ -202,14 +212,18 @@ def detail(listing_id):
 @bp.post("")
 @login_required
 def create():
-    v = _validate_listing_form(request.form, with_duration=True)
+    db = get_db()
+    v = _validate_listing_form(db, request.form, with_duration=True)
     files = _uploaded_files()
     if not files:
         v.error("images", "Please add at least one photo.")
+    acknowledged = g.user["prohibited_ack_at"] is not None or request.form.get("prohibited_ack") == "true"
+    if not acknowledged and not v.errors:
+        # Before a first listing the seller must have seen the list of prohibited items (SAF-01).
+        v.error("prohibited_ack", "Please read the list of prohibited items before publishing your first listing.")
     clean = v.check()
 
     urls = save_images(files)
-    db = get_db()
     try:
         now = utcnow()
         cur = db.execute(
@@ -217,12 +231,14 @@ def create():
                                      duration_days, created_at, updated_at, expires_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (g.user["id"], clean["title"], clean.get("description", ""), clean["price"], clean["category"],
-             clean["condition"], CATEGORY_ICONS[clean["category"]], json.dumps(clean["spots"]),
+             clean["condition"], _category_icon(db, clean["category"]), json.dumps(clean["spots"]),
              clean["duration"], iso(now), iso(now), iso(now + timedelta(days=clean["duration"]))),
         )
         listing_id = cur.lastrowid
         db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
                        [(listing_id, url, i) for i, url in enumerate(urls)])
+        db.execute("UPDATE users SET prohibited_ack_at = COALESCE(prohibited_ack_at, ?) WHERE id = ?",
+                   (iso(now), g.user["id"]))
         db.commit()
     except Exception:
         db.rollback()
@@ -237,7 +253,7 @@ def create():
 def update(listing_id):
     db = get_db()
     row = _load(db, listing_id, owner=True)
-    v = _validate_listing_form(request.form, with_duration=False)
+    v = _validate_listing_form(db, request.form, with_duration=False, current_category=row["category"])
     keep_raw = _parse_json_field(request.form.get("keep_images"), "images", "photo list")
     existing = {img["id"]: img["url"] for img in listing_images(db, listing_id)}
     keep = []
@@ -266,7 +282,7 @@ def update(listing_id):
             """UPDATE listings SET title = ?, description = ?, price = ?, category = ?, condition = ?, icon = ?,
                                    spots = ?, updated_at = ? WHERE id = ?""",
             (clean["title"], clean.get("description", ""), clean["price"], clean["category"], clean["condition"],
-             CATEGORY_ICONS[clean["category"]], json.dumps(clean["spots"]), now_iso(), listing_id))
+             _category_icon(db, clean["category"]), json.dumps(clean["spots"]), now_iso(), listing_id))
         db.execute("DELETE FROM listing_images WHERE listing_id = ?", (listing_id,))
         ordered = [existing[i] for i in keep] + new_urls
         db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
@@ -283,35 +299,73 @@ def update(listing_id):
 
 # ------------------------------------------------------------------ lifecycle
 
-@bp.post("/<int:listing_id>/sold")
-@login_required
-def mark_sold(listing_id):
+# The only changes an owner can make (FR-17). Sold is final (BR-04); an expired listing must be
+# renewed first.
+TRANSITIONS = {"active": ("reserved", "sold"), "reserved": ("active", "sold")}
+STATE_NAMES = {"active": "available", "reserved": "reserved", "sold": "sold", "expired": "expired"}
+
+
+def _change_state(listing_id, new):
     db = get_db()
     row = _load(db, listing_id, owner=True)
-    if row["state"] == "sold":
-        raise ApiError(400, "This listing is already marked as sold.")
-    now = now_iso()
-    db.execute("UPDATE listings SET status = 'sold', sold_at = ?, updated_at = ? WHERE id = ?",
-               (now, now, listing_id))
+    state = row["state"]
+    if new not in TRANSITIONS.get(state, ()):
+        if state == new:
+            raise ApiError(400, f"This listing is already {STATE_NAMES[state]}.")
+        if state == "sold":
+            raise ApiError(400, "Sold is final. Create a new listing if you want to sell the item again.")
+        raise ApiError(400, f"An {STATE_NAMES[state]} listing can't be marked as {STATE_NAMES[new]}. Renew it first.")
+    now = utcnow()
+    expires_at, reminder = row["expires_at"], row["expiry_reminder_at"]
+    if new == "active" and expires_at <= iso(now):
+        # It passed its expiry date while reserved. Releasing it puts it back on sale, so it gets a new term.
+        expires_at, reminder = iso(now + timedelta(days=row["duration_days"])), None
+    # The state is checked again in the UPDATE, so two simultaneous changes can't both win.
+    changed = db.execute(
+        "UPDATE listings SET status = ?, sold_at = ?, expires_at = ?, expiry_reminder_at = ?, updated_at = ? "
+        "WHERE id = ? AND status = ?",
+        (new, iso(now) if new == "sold" else None, expires_at, reminder, iso(now), listing_id, state)).rowcount
+    if not changed:
+        raise ApiError(409, "This listing was just changed. Reload the page and try again.")
     db.commit()
     return jsonify({"listing": _detail_json(db, fetch_listing(db, listing_id, g.user["id"], now_iso()))})
 
 
-@bp.post("/<int:listing_id>/relist")
+@bp.post("/<int:listing_id>/reserve")
 @login_required
-def relist(listing_id):
-    """Put a sold or expired listing back on the market for a new duration."""
+def reserve(listing_id):
+    return _change_state(listing_id, "reserved")
+
+
+@bp.post("/<int:listing_id>/release")
+@login_required
+def release(listing_id):
+    return _change_state(listing_id, "active")
+
+
+@bp.post("/<int:listing_id>/sold")
+@login_required
+def mark_sold(listing_id):
+    return _change_state(listing_id, "sold")
+
+
+@bp.post("/<int:listing_id>/renew")
+@login_required
+def renew(listing_id):
+    """Put an expired listing back on the market for a new duration."""
     db = get_db()
     row = _load(db, listing_id, owner=True)
-    if row["state"] == "active":
-        raise ApiError(400, "This listing is already live.")
+    if row["state"] == "sold":
+        raise ApiError(400, "Sold is final. Create a new listing if you want to sell the item again.")
+    if row["state"] != "expired":
+        raise ApiError(400, "This listing hasn't expired.")
     v = Validator(json_body())
     v.choice("duration", "Listing duration", DURATIONS)
     clean = v.check()
     now = utcnow()
     db.execute(
-        """UPDATE listings SET status = 'active', sold_at = NULL, duration_days = ?, expires_at = ?, updated_at = ?
-           WHERE id = ?""",
+        """UPDATE listings SET duration_days = ?, expires_at = ?, expiry_reminder_at = NULL, updated_at = ?
+           WHERE id = ? AND status = 'active'""",
         (clean["duration"], iso(now + timedelta(days=clean["duration"])), iso(now), listing_id))
     db.commit()
     return jsonify({"listing": _detail_json(db, fetch_listing(db, listing_id, g.user["id"], now_iso()))})
@@ -369,7 +423,9 @@ def report(listing_id):
     if db.execute("SELECT 1 FROM reports WHERE listing_id = ? AND reporter_id = ? AND status = 'open'",
                   (listing_id, g.user["id"])).fetchone():
         raise ApiError(409, "You have already reported this listing. Our moderators are reviewing it.")
-    db.execute("INSERT INTO reports (listing_id, reporter_id, reason, details, created_at) VALUES (?,?,?,?,?)",
-               (listing_id, g.user["id"], clean["reason"], clean.get("details", ""), now_iso()))
+    cur = db.execute("INSERT INTO reports (kind, listing_id, listing_title, subject_user_id, reporter_id, reason, "
+                     "details, created_at) VALUES ('listing',?,?,?,?,?,?,?)",
+                     (listing_id, row["title"], row["seller_id"], g.user["id"], clean["reason"],
+                      clean.get("details", ""), now_iso()))
     db.commit()
-    return jsonify({"ok": True}), 201
+    return jsonify({"ok": True, "reference": report_reference(cur.lastrowid)}), 201

@@ -1,6 +1,7 @@
 """/api/reviews — buyers review sellers they have actually dealt with."""
 from flask import Blueprint, g, jsonify
 
+from .. import audit
 from ..auth import login_required
 from ..config import LIMITS, SATISFACTION
 from ..db import get_db
@@ -98,5 +99,7 @@ def delete_review(review_id):
     if row["reviewer_id"] != g.user["id"] and g.user["role"] != "admin":
         raise ApiError(403, "You can only delete your own reviews.")
     db.execute("DELETE FROM reviews WHERE id = ?", (review_id,))
+    if row["reviewer_id"] != g.user["id"]:
+        audit.record(db, "review.delete", "review", review_id)
     db.commit()
     return jsonify({"ok": True})

@@ -1,4 +1,4 @@
-/* Account settings: profile, password, sessions, account deletion. */
+/* Account settings: profile, phone visibility, password, sessions, deletion request. */
 (function () {
   "use strict";
   var $ = GIKI.$, esc = GIKI.esc;
@@ -10,6 +10,24 @@
     $("s-year").value = String(u.year);
     $("s-bio").value = u.bio || "";
     $("s-bio-c").textContent = $("s-bio").value.length;
+    $("s-phone").value = u.phone;
+    $("s-phone-vis").checked = u.phone_visible;
+    syncPhone();
+  }
+
+  function syncPhone() {
+    var empty = !$("s-phone").value.trim();
+    if (empty) $("s-phone-vis").checked = false;
+    $("s-phone-vis").disabled = empty;
+  }
+
+  function showDeletion(request) {
+    $("del-pending").hidden = !request;
+    $("del-new").hidden = !!request;
+    if (request) {
+      $("del-ref").textContent = request.reference;
+      $("del-date").textContent = GIKI.fmtDate(request.submitted_at);
+    }
   }
 
   GIKI.boot().then(function (user) {
@@ -17,12 +35,15 @@
     $("s-dept").innerHTML = m.departments.map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + "</option>"; }).join("");
     $("s-year").innerHTML = m.years.map(function (y) { return '<option value="' + y + '">Year ' + y + "</option>"; }).join("");
     fillProfile(user);
+    showDeletion(user.deletion_request);
+    $("s-phone").addEventListener("input", syncPhone);
     $("s-bio").addEventListener("input", function () { $("s-bio-c").textContent = this.value.length; });
 
-    var pMap = { name: ["s-name", "s-name-e"], dept: ["s-dept", "s-dept-e"], year: ["s-year", "s-year-e"], bio: ["s-bio", "s-bio-e"] };
+    var pMap = { name: ["s-name", "s-name-e"], dept: ["s-dept", "s-dept-e"], year: ["s-year", "s-year-e"], bio: ["s-bio", "s-bio-e"], phone: ["s-phone", "s-phone-e"] };
     $("pform").addEventListener("submit", async function (e) {
       e.preventDefault();
-      var body = { name: $("s-name").value.trim(), dept: $("s-dept").value, year: Number($("s-year").value), bio: $("s-bio").value.trim() };
+      var body = { name: $("s-name").value.trim(), dept: $("s-dept").value, year: Number($("s-year").value), bio: $("s-bio").value.trim(),
+        phone: $("s-phone").value.trim(), phone_visible: $("s-phone-vis").checked };
       if (body.name.length < 2) { GIKI.fieldErrors({ fields: { name: "Please enter your name." } }, pMap); return; }
       GIKI.fieldErrors(null, pMap);
       var btn = $("s-save");
@@ -31,9 +52,7 @@
         var r = await GIKI.api("PATCH", "/me", body);
         GIKI.user = r.user;
         fillProfile(r.user);
-        $("avbtn").textContent = r.user.initials;
-        $("avnm").textContent = r.user.name;
-        $("avdp").textContent = r.user.dept + " · Year " + r.user.year + (r.user.role === "admin" ? " · Admin" : "");
+        GIKI.fillNav(r.user);
         GIKI.toast("Profile saved", "ok");
       } catch (err) {
         if (!GIKI.fieldErrors(err, pMap)) GIKI.fail(err);
@@ -85,17 +104,18 @@
       var pw = $("del-pw").value;
       if (!pw) { GIKI.fieldErrors({ fields: { password: "Enter your password to confirm." } }, dMap); return; }
       GIKI.fieldErrors(null, dMap);
-      var ok = await GIKI.confirm("Delete your account?", "This permanently deletes your account, listings, photos and conversations. This can't be undone.", "Delete Forever", true);
+      var ok = await GIKI.confirm("Request account deletion?", "An administrator will delete your account, listings and photos. Once that is done it can't be undone.", "Send Request", true);
       if (!ok) return;
       var btn = $("del-btn");
-      GIKI.setBusy(btn, true, "Deleting…");
+      GIKI.setBusy(btn, true, "Sending…");
       try {
-        await GIKI.api("DELETE", "/me", { password: pw });
-        try { localStorage.removeItem("giki_draft_" + user.id); } catch (x) { /* ignore */ }
-        window.location.href = "login.html";
+        var r = await GIKI.api("POST", "/me/deletion-request", { password: pw });
+        showDeletion(r.deletion_request);
+        GIKI.toast("Request sent. Your reference is " + r.deletion_request.reference, "ok", 6000);
       } catch (err) {
-        GIKI.setBusy(btn, false);
         if (!GIKI.fieldErrors(err, dMap)) GIKI.fail(err);
+      } finally {
+        GIKI.setBusy(btn, false);
       }
     });
   }).catch(GIKI.fail);

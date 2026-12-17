@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 from flask import request
 
+from .config import PROHIBITED_TERMS
+
 ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
+PAKISTAN = timezone(timedelta(hours=5))
 
 
 def utcnow():
@@ -21,6 +24,12 @@ def now_iso():
 
 def iso_in(**delta):
     return iso(utcnow() + timedelta(**delta))
+
+
+def pk_date(value=None):
+    """The calendar date in Pakistan (YYYY-MM-DD) of an ISO timestamp, or today's."""
+    dt = utcnow() if value is None else datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt.astimezone(PAKISTAN).strftime("%Y-%m-%d")
 
 
 def parse_client_datetime(value):
@@ -44,13 +53,14 @@ def parse_client_datetime(value):
 
 
 class ApiError(Exception):
-    """Raised anywhere in a request; rendered as {"error": ..., "fields": {...}}."""
+    """Raised anywhere in a request; rendered as {"error": ..., "fields": {...}, **extra}."""
 
-    def __init__(self, status, message, fields=None):
+    def __init__(self, status, message, fields=None, extra=None):
         super().__init__(message)
         self.status = status
         self.message = message
         self.fields = fields or {}
+        self.extra = extra or {}
 
 
 def json_body():
@@ -152,6 +162,18 @@ class Validator:
             raise ApiError(400, next(iter(self.errors.values())) if len(self.errors) == 1 else message,
                            self.errors)
         return self.clean
+
+
+def check_not_prohibited(v, field):
+    """Refuse an obviously prohibited item by its title (BR-06)."""
+    title = v.clean.get(field)
+    if not title:
+        return
+    for term in PROHIBITED_TERMS:
+        if re.search(rf"\b{re.escape(term)}\b", title, re.IGNORECASE):
+            v.error(field, f"\u201c{term}\u201d looks like a prohibited item, which can't be traded here. "
+                           "See the list on the Help & Safety page.")
+            return
 
 
 def like_pattern(text):

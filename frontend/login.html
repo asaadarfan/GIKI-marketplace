@@ -25,6 +25,7 @@
       <p class="sub">Sign in with your GIKI email to continue.</p>
       <!-- Filled from /api/meta, only when the server runs with demo data. -->
       <div class="demo-box" id="demobox" style="display:none;"></div>
+      <div class="ok-msg" id="okmsg" role="status" hidden></div>
       <div class="aerr" id="aerr" role="alert"></div>
       <form id="loginform" novalidate>
         <div class="fg"><label class="lbl" for="em">GIKI Email</label>
@@ -56,7 +57,7 @@
 
 <!-- Create account -->
 <div class="reg-ov" id="regov">
-  <div class="reg-box" role="dialog" aria-labelledby="regtitle">
+  <div class="reg-box" role="dialog" aria-labelledby="regtitle" aria-modal="true">
     <div class="reg-hd"><span id="regtitle">Create Account</span><button type="button" data-reg-close aria-label="Close">&#10005;</button></div>
     <form class="reg-bd" id="regform" novalidate>
       <div class="fg"><label class="lbl" for="rnm">Full Name</label><input class="fc" id="rnm" placeholder="e.g. Ajwa Aamir" maxlength="60" autocomplete="name"><div class="ferr" id="rnm-e"></div></div>
@@ -67,10 +68,23 @@
       </div>
       <div class="fg"><label class="lbl" for="rpw">Password</label><input type="password" class="fc" id="rpw" placeholder="Min 8 characters, letters &amp; numbers" autocomplete="new-password"><div class="ferr" id="rpw-e"></div></div>
       <div class="fg"><label class="lbl" for="rpw2">Confirm Password</label><input type="password" class="fc" id="rpw2" placeholder="Repeat password" autocomplete="new-password"><div class="ferr" id="rpw2-e"></div></div>
+      <div class="fg"><label class="accept"><input type="checkbox" id="rterms">
+        <span>I accept the <a href="rules.html#privacy" target="_blank" rel="noopener">privacy notice</a> and <a href="rules.html" target="_blank" rel="noopener">marketplace rules</a></span></label>
+        <div class="ferr" id="rterms-e"></div></div>
       <div style="display:flex;gap:.65rem;margin-top:.35rem;">
         <button type="button" data-reg-close style="flex:1;padding:.62rem;border:1.5px solid var(--bd);border-radius:8px;background:none;font-family:'Inter',sans-serif;cursor:pointer;">Cancel</button>
-        <button type="submit" id="regsubmit" class="btn btn-pr" style="flex:2;padding:.62rem;border-radius:8px;">Create Account</button>
+        <button type="submit" id="regsubmit" class="btn btn-pr" style="flex:2;padding:.62rem;border-radius:8px;">Send one-time code</button>
       </div>
+    </form>
+    <form class="reg-bd" id="codeform" novalidate hidden>
+      <p style="font-size:.86rem;color:var(--tx2);margin-bottom:.9rem;" id="codetext"></p>
+      <div class="warn" id="codenote" style="margin-bottom:.9rem;" hidden></div>
+      <div class="fg"><label class="lbl" for="rcode">6-digit code</label>
+        <input class="fc code-in" id="rcode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="&middot;&middot;&middot;&middot;&middot;&middot;">
+        <div class="ferr" id="rcode-e"></div></div>
+      <button type="submit" id="codesubmit" class="btn btn-pr btn-fw" style="padding:.62rem;border-radius:8px;">Verify</button>
+      <p style="text-align:center;font-size:.8rem;color:var(--tx3);margin-top:.8rem;">Didn't get it?
+        <button type="button" id="resendbtn" style="color:var(--pr);font-weight:600;">Send a new code</button></p>
     </form>
   </div>
 </div>

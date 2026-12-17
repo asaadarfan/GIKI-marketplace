@@ -1,9 +1,12 @@
-"""/api/auth — registration, sign in/out, current user, password reset."""
+"""/api/auth — sign-up with email verification, sign in/out, current user, password reset."""
 import re
+import secrets
+import sqlite3
 from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 
+from .. import audit, mailer
 from ..auth import (clear_session_cookie, create_session, hash_password, login_required, new_token,
                     set_session_cookie, token_hash, verify_password)
 from ..config import DEPARTMENTS, EMAIL_DOMAIN, LIMITS, YEARS
@@ -58,6 +61,12 @@ def validate_new_password(v, field="password", confirm_field=None):
 def me_payload(db, row):
     data = user_json(row, private=True)
     data.update(user_stats(db, row["id"], now_iso()))
+    data["phone"] = row["phone"] or ""
+    data["phone_visible"] = bool(row["phone_visible"])
+    data["prohibited_ack"] = row["prohibited_ack_at"] is not None
+    request_row = db.execute("SELECT reference, submitted_at FROM deletion_requests WHERE user_id = ? "
+                             "AND state = 'pending'", (row["id"],)).fetchone()
+    data["deletion_request"] = dict(request_row) if request_row else None
     return data
 
 
@@ -70,8 +79,55 @@ def _signed_in_response(db, user_row, remember, status=200):
     return resp
 
 
+# ------------------------------------------------------------------ sign-up with email verification
+
+def _throttle_codes(db, email):
+    """One code per minute and a daily cap per address, however many sign-ups ask for it."""
+    cfg, now = current_app.config, utcnow()
+    last, total = db.execute(
+        "SELECT MAX(code_sent_at), COALESCE(SUM(codes_sent), 0) FROM pending_registrations "
+        "WHERE email = ? AND created_at > ?", (email, iso(now - timedelta(days=1)))).fetchone()
+    if last and last > iso(now - timedelta(seconds=cfg["CODE_RESEND_SECONDS"])):
+        raise ApiError(429, "A code was sent to this email less than a minute ago. Please wait a moment and try again.")
+    if total >= cfg["CODES_PER_DAY"]:
+        raise ApiError(429, "Too many codes were requested for this email. Please try again tomorrow.")
+
+
+def _new_code():
+    """(code, columns to store for it)"""
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    now = utcnow()
+    return code, (hash_password(code), iso(now),
+                  iso(now + timedelta(minutes=current_app.config["CODE_MINUTES"])))
+
+
+def _code_response(db, token, email, code, status):
+    minutes = current_app.config["CODE_MINUTES"]
+    mailer.queue(db, email, "Your GIKI Marketplace verification code", [
+        f"Your verification code is {code}",
+        f"It works once and expires in {minutes} minutes. If you didn't sign up, you can ignore this email."],
+        expires_minutes=minutes)
+    db.commit()
+    payload = {"verification_id": token, "email": email, "email_sent": mailer.can_send(),
+               "expires_minutes": minutes, "resend_seconds": current_app.config["CODE_RESEND_SECONDS"]}
+    if current_app.config["DEV_MODE"]:
+        payload["dev_code"] = code  # lets the app be tried without a mail server
+    return jsonify(payload), status
+
+
+def _pending(db, token):
+    row = None
+    if isinstance(token, str) and 0 < len(token) <= 200:
+        row = db.execute("SELECT * FROM pending_registrations WHERE token_hash = ?", (token_hash(token),)).fetchone()
+    if row is None:
+        raise ApiError(400, "This sign-up is no longer open. If you already verified it, sign in; "
+                            "otherwise please sign up again.", extra={"restart": True})
+    return row
+
+
 @bp.post("/register")
 def register():
+    """Step 1: store the sign-up and email a one-time code. No account exists yet (FR-02)."""
     data = json_body()
     v = Validator(data)
     v.string("name", "Full name", *LIMITS["name"])
@@ -79,6 +135,8 @@ def register():
     v.choice("dept", "Department", DEPARTMENTS)
     v.choice("year", "Year", YEARS)
     validate_new_password(v, "password", "confirm_password" if "confirm_password" in data else None)
+    if data.get("accept_terms") is not True:
+        v.error("accept_terms", "Please accept the privacy notice and marketplace rules to continue.")
     clean = v.check()
     if clean.get("name") and not re.search(r"[A-Za-z]", clean["name"]):
         raise ApiError(400, "Please enter your real name.", {"name": "Please enter your real name."})
@@ -87,14 +145,80 @@ def register():
     if db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
         raise ApiError(409, "An account with this email already exists. Try signing in.",
                        {"email": "Already registered."})
-    now = now_iso()
-    cur = db.execute(
-        "INSERT INTO users (email, name, dept, year, password_hash, created_at) VALUES (?,?,?,?,?,?)",
-        (email, clean["name"], clean["dept"], clean["year"], hash_password(clean["password"]), now),
-    )
-    user = db.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
-    return _signed_in_response(db, user, remember=True, status=201)
+    _throttle_codes(db, email)
+    token, now = new_token(), now_iso()
+    code, code_columns = _new_code()
+    db.execute(
+        """INSERT INTO pending_registrations (token_hash, email, name, dept, year, password_hash, privacy_accepted_at,
+                                              created_at, code_hash, code_sent_at, code_expires_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (token_hash(token), email, clean["name"], clean["dept"], clean["year"], hash_password(clean["password"]),
+         now, now, *code_columns))
+    return _code_response(db, token, email, code, 201)
 
+
+@bp.post("/verify")
+def verify():
+    """Step 2: the right code turns the sign-up into an active account."""
+    data = json_body()
+    db = get_db()
+    row = _pending(db, data.get("verification_id"))
+    code = re.sub(r"\s", "", str(data.get("code") or ""))
+    if not re.fullmatch(r"\d{6}", code):
+        raise ApiError(400, "Enter the 6-digit code from the email.", {"code": "Enter the 6-digit code from the email."})
+
+    def refuse(message):
+        raise ApiError(400, message, {"code": message})
+
+    if row["code_expires_at"] <= now_iso():
+        refuse("This code has expired. Please request a new one.")
+    # Count the attempt before checking it, so parallel guesses can't get past the limit.
+    limit = current_app.config["CODE_MAX_ATTEMPTS"]
+    counted = db.execute("UPDATE pending_registrations SET attempts = attempts + 1 WHERE token_hash = ? "
+                         "AND attempts < ?", (row["token_hash"], limit)).rowcount
+    db.commit()
+    if not counted:
+        refuse("Too many wrong codes. Please request a new one.")
+    if not verify_password(row["code_hash"], code):
+        left = limit - row["attempts"] - 1
+        refuse(f"That code isn't right. {left} attempt{'s' if left != 1 else ''} left." if left > 0 else
+               "Too many wrong codes. Please request a new one.")
+    try:
+        db.execute("INSERT INTO users (email, name, dept, year, password_hash, privacy_accepted_at, created_at) "
+                   "VALUES (?,?,?,?,?,?,?)", (row["email"], row["name"], row["dept"], row["year"],
+                                              row["password_hash"], row["privacy_accepted_at"], now_iso()))
+    except sqlite3.IntegrityError:
+        raise ApiError(409, "This email is already verified. Please sign in.", extra={"restart": True})
+    db.execute("DELETE FROM pending_registrations WHERE email = ?", (row["email"],))  # a code works only once
+    db.commit()
+    return jsonify({"ok": True, "email": row["email"]}), 201
+
+
+@bp.post("/resend")
+def resend():
+    db = get_db()
+    token = json_body().get("verification_id")
+    row = _pending(db, token)
+    _throttle_codes(db, row["email"])
+    code, code_columns = _new_code()
+    db.execute("UPDATE pending_registrations SET code_hash = ?, code_sent_at = ?, code_expires_at = ?, attempts = 0, "
+               "codes_sent = codes_sent + 1 WHERE token_hash = ?", (*code_columns, row["token_hash"]))
+    return _code_response(db, token, row["email"], code, 200)
+
+
+def _unverified_signup(db, email, password):
+    """A new verification id if these are the credentials of a sign-up still waiting for its code."""
+    row = db.execute("SELECT * FROM pending_registrations WHERE email = ? ORDER BY created_at DESC, rowid DESC "
+                     "LIMIT 1", (email,)).fetchone()
+    if row is None or not verify_password(row["password_hash"], password):
+        return None
+    token = new_token()
+    db.execute("UPDATE pending_registrations SET token_hash = ? WHERE token_hash = ?",
+               (token_hash(token), row["token_hash"]))
+    return token
+
+
+# ------------------------------------------------------------------ sign-in
 
 @bp.post("/login")
 def login():
@@ -110,13 +234,32 @@ def login():
         raise ApiError(400, "Please enter your email and password.", fields)
 
     throttle = current_app.extensions["login_throttle"]
-    throttle.check(email)
     db = get_db()
     user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+
+    def audit_failure(action, reason):
+        # The typed email is not stored: it may be a mistyped password (FR-33).
+        audit.record(db, action, "user", user["id"] if user else None, outcome="failure",
+                     details=reason if user else f"{reason}, unknown account")
+        db.commit()
+
+    try:
+        throttle.check(email)
+    except ApiError:
+        audit_failure("auth.login", "locked")
+        raise
     if not verify_password(user["password_hash"] if user else None, password) or user is None:
-        throttle.fail(email)
+        token = _unverified_signup(db, email, password) if user is None else None
+        if token:
+            audit_failure("auth.login", "email not verified")
+            raise ApiError(403, "Please verify your email first. Enter the code we sent you.",
+                           extra={"verification_id": token, "email": email})
+        audit_failure("auth.login", "wrong password")
+        if throttle.fail(email):
+            audit_failure("auth.lock", "too many failures")
         raise ApiError(401, "Incorrect email or password.")
     if user["status"] != "active":
+        audit_failure("auth.login", "account suspended")
         raise ApiError(403, "This account has been suspended. Contact the marketplace admins.")
     throttle.reset(email)
     return _signed_in_response(db, user, remember=bool(data.get("remember", True)))
@@ -148,7 +291,7 @@ def forgot():
     if not email:
         raise ApiError(400, "Please enter your GIKI email.", {"email": "Email is required."})
     db = get_db()
-    user = db.execute("SELECT id, status FROM users WHERE email = ?", (email,)).fetchone()
+    user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     payload = {"ok": True,
                "message": "If an account exists for that email, a password reset link has been sent."}
     if user and user["status"] == "active":
@@ -158,11 +301,14 @@ def forgot():
         db.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))
         db.execute("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)",
                    (token_hash(token), user["id"], now_iso(), iso(utcnow() + timedelta(minutes=minutes))))
+        link = mailer.link(f"reset-password.html?token={token}", request.host_url)
+        mailer.queue(db, user, "Reset your GIKI Marketplace password", [
+            f"Hi {user['name']},", f"Use this reset link to set a new password: {link}",
+            f"It works once and expires in {minutes} minutes. If you didn't ask for it, you can ignore this email."],
+            expires_minutes=minutes)
         db.commit()
-        link = f"{request.host_url.rstrip('/')}/reset-password.html?token={token}"
-        current_app.logger.warning("Password reset link for %s: %s", email, link)
         if current_app.config["DEV_MODE"]:
-            # No mail server in development: hand the link back so it can be used.
+            # Lets the app be tried without a mail server.
             payload["dev_reset_url"] = link
     return jsonify(payload)
 

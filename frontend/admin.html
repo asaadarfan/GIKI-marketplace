@@ -3,34 +3,52 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Admin &mdash; GIKI Marketplace</title>
+<title>Moderation &mdash; GIKI Marketplace</title>
 <link rel="icon" href="images/logo.png">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 <nav class="nav" id="nav"></nav>
-<div class="wrap" id="adminwrap">
+
+<div class="wrap" id="adminwrap" hidden>
   <div style="margin-bottom:1.1rem;">
-    <h1 class="page-title">&#128737; Admin Dashboard</h1>
-    <p class="page-sub">Moderate reports, manage users and listings.</p>
+    <h1 class="page-title" id="pghead"></h1>
+    <p class="page-sub" id="pgsub"></p>
   </div>
   <div class="stat-row" id="stats"></div>
   <div class="ptabs" role="tablist">
-    <button class="ptab on" data-tab="reports" id="tab-reports">Reports</button>
-    <button class="ptab" data-tab="users" id="tab-users">Users</button>
+    <button class="ptab" data-tab="reports" id="tab-reports">Reports</button>
     <button class="ptab" data-tab="listings" id="tab-listings">Listings</button>
+    <button class="ptab" data-tab="users" id="tab-users" data-admin>Users</button>
+    <button class="ptab" data-tab="categories" id="tab-categories" data-admin>Categories</button>
+    <button class="ptab" data-tab="deletions" id="tab-deletions" data-admin>Deletion requests</button>
+    <button class="ptab" data-tab="audit" id="tab-audit" data-admin>Audit trail</button>
   </div>
 
-  <div class="ptp on" id="p-reports">
+  <div class="ptp" id="p-reports">
     <div class="tbl-tools">
       <select class="fc" id="rep-status" style="width:auto;" aria-label="Report status">
-        <option value="open">Open</option><option value="resolved">Resolved</option>
+        <option value="open">Open</option><option value="upheld">Upheld</option>
         <option value="dismissed">Dismissed</option><option value="all">All</option>
+      </select>
+      <span class="muted" style="font-size:.78rem;">Prohibited and unsafe items come first. Reports about you aren't shown here.</span>
+    </div>
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Report</th><th>About</th><th>Reason</th><th>Reporter</th><th>Decision</th>
+    </tr></thead><tbody id="rep-body"></tbody></table></div>
+  </div>
+
+  <div class="ptp" id="p-listings">
+    <div class="tbl-tools">
+      <input class="fc" id="lst-q" type="search" placeholder="Search title or seller&hellip;" aria-label="Search listings">
+      <select class="fc" id="lst-state" style="width:auto;" aria-label="Listing state">
+        <option value="">All states</option><option value="active">Active</option><option value="reserved">Reserved</option>
+        <option value="sold">Sold</option><option value="expired">Expired</option><option value="removed">Hidden</option>
       </select>
     </div>
     <div class="card tbl-wrap"><table class="tbl"><thead><tr>
-      <th>Reported</th><th>Listing</th><th>Reason</th><th>Reporter</th><th>Status</th><th>Actions</th>
-    </tr></thead><tbody id="rep-body"></tbody></table></div>
+      <th>Listing</th><th>Seller</th><th>Price</th><th>State</th><th>Posted</th><th>Actions</th>
+    </tr></thead><tbody id="lst-body"></tbody></table></div>
   </div>
 
   <div class="ptp" id="p-users">
@@ -40,30 +58,75 @@
     </tr></thead><tbody id="user-body"></tbody></table></div>
   </div>
 
-  <div class="ptp" id="p-listings">
+  <div class="ptp" id="p-categories">
+    <form class="tbl-tools" id="catform" novalidate>
+      <input class="fc" id="cat-icon" style="width:66px;text-align:center;" maxlength="8" placeholder="&#128230;" aria-label="Icon (emoji)">
+      <input class="fc" id="cat-name" maxlength="30" placeholder="New category name" aria-label="New category name">
+      <button class="btn btn-pr btn-sm" type="submit">+ Add category</button>
+    </form>
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Category</th><th>Listings</th><th>Status</th><th>Actions</th>
+    </tr></thead><tbody id="cat-body"></tbody></table></div>
+    <p class="hint">A deactivated category can't be chosen for new listings. Existing listings keep it.</p>
+  </div>
+
+  <div class="ptp" id="p-deletions">
+    <div class="card tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Reference</th><th>User</th><th>Submitted</th><th>Due</th><th>Status</th>
+    </tr></thead><tbody id="del-body"></tbody></table></div>
+  </div>
+
+  <div class="ptp" id="p-audit">
     <div class="tbl-tools">
-      <input class="fc" id="lst-q" type="search" placeholder="Search title or seller&hellip;" aria-label="Search listings">
-      <select class="fc" id="lst-state" style="width:auto;" aria-label="Listing state">
-        <option value="">All states</option><option value="active">Active</option><option value="sold">Sold</option>
-        <option value="expired">Expired</option><option value="removed">Removed</option>
+      <select class="fc" id="aud-area" style="width:auto;" aria-label="Type of event">
+        <option value="">All events</option><option value="auth">Sign-in failures</option><option value="access">Refused access</option>
+        <option value="report">Reports</option><option value="listing">Listings</option><option value="user">Users</option>
+        <option value="category">Categories</option><option value="deletion">Deletion requests</option><option value="account">Deleted accounts</option>
+        <option value="review">Reviews</option><option value="wanted">Wanted posts</option>
+      </select>
+      <select class="fc" id="aud-outcome" style="width:auto;" aria-label="Outcome">
+        <option value="">Any outcome</option><option value="success">Success</option><option value="failure">Failure</option><option value="refused">Refused</option>
       </select>
     </div>
     <div class="card tbl-wrap"><table class="tbl"><thead><tr>
-      <th>Listing</th><th>Seller</th><th>Price</th><th>State</th><th>Posted</th><th>Actions</th>
-    </tr></thead><tbody id="lst-body"></tbody></table></div>
+      <th>Time</th><th>Who</th><th>Action</th><th>Target</th><th>Outcome</th><th>Details</th>
+    </tr></thead><tbody id="aud-body"></tbody></table></div>
+    <div class="load-more" id="aud-more" hidden><button class="btn btn-ol" id="aud-more-btn">Load more</button></div>
+    <p class="hint">Events can't be changed and are kept for 12 months.</p>
   </div>
 </div>
 
-<div class="mov" id="rm-mdl">
-  <div class="mdl" style="max-width:420px;">
-    <div class="mhd"><h3>Remove Listing</h3><button class="mx" data-close="rm-mdl" aria-label="Close">&#10005;</button></div>
+<!-- Decide a report -->
+<div class="mov" id="dec-mdl">
+  <form class="mdl" id="decform" novalidate>
+    <div class="mhd"><h3 id="dec-title">Report</h3><button type="button" class="mx" data-close="dec-mdl" aria-label="Close">&#10005;</button></div>
     <div class="mbd">
-      <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.7rem;" id="rm-text"></p>
-      <div class="fg"><label class="lbl" for="rm-reason">Reason (shown to the seller)</label>
-        <input class="fc" id="rm-reason" maxlength="200" placeholder="e.g. Prohibited item"><div class="ferr" id="rm-reason-e"></div></div>
+      <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;" id="dec-text"></p>
+      <div class="fg" role="radiogroup" aria-label="Decision">
+        <label class="accept"><input type="radio" name="dec" value="uphold" id="dec-uphold"><span><strong>Uphold:</strong> the report is right. It counts towards a suspension.</span></label>
+        <label class="accept" id="dec-hide-wrap" style="margin:.35rem 0 .35rem 1.5rem;"><input type="checkbox" id="dec-hide"><span>Hide the listing, and uphold its other open reports too</span></label>
+        <label class="accept"><input type="radio" name="dec" value="dismiss" id="dec-dismiss"><span><strong>Dismiss:</strong> no rule was broken.</span></label>
+        <div class="ferr" id="dec-action-e"></div>
+      </div>
+      <div class="fg"><label class="lbl" for="dec-note">Reason for the decision <span class="req">*</span></label>
+        <textarea class="fc" id="dec-note" rows="2" maxlength="300"></textarea><div class="ferr" id="dec-note-e"></div></div>
+      <p class="hint">A decision can't be changed later.</p>
     </div>
-    <div class="mft"><button class="btn btn-gh" data-close="rm-mdl">Cancel</button><button class="btn btn-er" id="rm-submit">Remove</button></div>
-  </div>
+    <div class="mft"><button type="button" class="btn btn-gh" data-close="dec-mdl">Cancel</button><button class="btn btn-pr" id="dec-submit" type="submit">Save Decision</button></div>
+  </form>
+</div>
+
+<!-- Hide a listing / rename a category -->
+<div class="mov" id="ask-mdl">
+  <form class="mdl" style="max-width:420px;" id="askform" novalidate>
+    <div class="mhd"><h3 id="ask-title"></h3><button type="button" class="mx" data-close="ask-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.7rem;" id="ask-text"></p>
+      <div class="fg"><label class="lbl" for="ask-in" id="ask-lbl"></label>
+        <input class="fc" id="ask-in"><div class="ferr" id="ask-in-e"></div></div>
+    </div>
+    <div class="mft"><button type="button" class="btn btn-gh" data-close="ask-mdl">Cancel</button><button class="btn btn-pr" id="ask-submit" type="submit">Save</button></div>
+  </form>
 </div>
 
 <footer class="foot" id="foot"></footer>

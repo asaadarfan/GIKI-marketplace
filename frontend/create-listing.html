@@ -38,7 +38,7 @@
           <div class="ferr" id="etitl"></div></div>
         <div class="fg"><label class="lbl" for="idesc">Description</label>
           <textarea class="fc" id="idesc" rows="3" maxlength="2000" placeholder="Describe condition, defects, reason for selling&hellip;"></textarea>
-          <div class="hint" style="color:var(--ac);font-weight:500;">Listings with descriptions get 2&times; more enquiries</div>
+          <div class="warn" id="desc-warn"><span aria-hidden="true">&#9888;</span><span>Don't write your hostel room number or phone number here. Everyone signed in can read it.</span></div>
           <div class="ferr" id="edesc"></div></div>
         <div class="fg"><label class="lbl" for="icond">Condition <span class="req">*</span></label>
           <select class="fc" id="icond"><option value="">Select condition&hellip;</option></select>
@@ -73,6 +73,7 @@
             <input type="text" class="fc" id="custspot" placeholder="Custom spot (e.g. Block C Gate)" maxlength="40" style="flex:1;padding:.46rem .75rem;font-size:.82rem;">
             <button class="btn btn-gh" type="button" id="addspot" style="white-space:nowrap;padding:.46rem .9rem;font-size:.82rem;">+ Add</button>
           </div>
+          <div class="warn" id="spot-warn"><span aria-hidden="true">&#9888;</span><span>Choose a public place. Never give your hostel room number or phone number as a meeting spot.</span></div>
           <div class="ferr" id="espot"></div></div>
         <div class="fg" id="durwrap"><label class="lbl" for="idur">Listing Duration</label>
           <select class="fc" id="idur"></select>
@@ -95,8 +96,22 @@
           <div class="cp" id="ppric" style="color:var(--tx3);">Rs. &mdash;</div></div>
       </div>
       <div style="margin-top:.58rem;padding:.62rem;background:var(--sf2);border-radius:var(--rsm);font-size:.73rem;color:var(--tx2);line-height:1.7;">
-        &#10003; Visible to all verified GIKI students<br>&#128274; Your email is only shown to people you chat with<br>&#128276; Unread messages show on the Messages tab</div>
+        &#10003; Visible to all verified GIKI students<br>&#128197; You get one reminder 3 days before it expires<br>&#128274; Your email is only shown to people you chat with<br>&#128276; Unread messages show on the Messages tab</div>
     </div>
+  </div>
+</div>
+
+<!-- Shown once, before the first listing is published. -->
+<div class="mov" id="ban-mdl">
+  <div class="mdl">
+    <div class="mhd"><h3>Before your first listing</h3><button class="mx" data-close="ban-mdl" aria-label="Close">&#10005;</button></div>
+    <div class="mbd">
+      <p style="font-size:.86rem;color:var(--tx2);">These items can't be traded on GIKI Marketplace:</p>
+      <div class="ban-list" id="ban-list"></div>
+      <p style="font-size:.82rem;color:var(--tx2);">Listings that break this rule are hidden, and repeated reports can get an account suspended. See the <a href="rules.html" target="_blank" rel="noopener" style="color:var(--pr);font-weight:600;text-decoration:underline;">marketplace rules</a>.</p>
+    </div>
+    <div class="mft"><button class="btn btn-gh" data-close="ban-mdl">Cancel</button>
+      <button class="btn btn-pr" id="ban-ok">My item isn't on this list</button></div>
   </div>
 </div>
 
