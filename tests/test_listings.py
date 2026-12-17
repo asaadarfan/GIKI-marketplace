@@ -1,7 +1,6 @@
 import os
-import sqlite3
 
-from conftest import AJWA, ASAAD, HAMZA, USMAN, listing_form, png_bytes, with_images
+from conftest import AJWA, ASAAD, HAMZA, USMAN, listing_form, png_bytes, sql, with_images
 
 
 def test_browse_requires_login(client):
@@ -129,29 +128,19 @@ def test_edit_listing_photos_and_permissions(login_as, app):
     assert r.status_code == 403
 
 
-def test_sold_relist_expired_and_delete(login_as, app):
+def test_renew_expired_and_delete(login_as, app):
     c = login_as(ASAAD)
     l = c.post("/api/listings", data=with_images(listing_form(), png_bytes())).get_json()["listing"]
     lid = l["id"]
-    assert c.post(f"/api/listings/{lid}/relist", {"duration": 7}).status_code == 400  # already live
-    r = c.post(f"/api/listings/{lid}/sold")
-    assert r.status_code == 200 and r.get_json()["listing"]["state"] == "sold"
-    assert c.post(f"/api/listings/{lid}/sold").status_code == 400
-    r = c.post(f"/api/listings/{lid}/relist", {"duration": 7})
-    assert r.status_code == 200 and r.get_json()["listing"]["state"] == "active"
-    assert c.post(f"/api/listings/{lid}/relist", {"duration": 5}).status_code == 400
-    # expire it
-    db = sqlite3.connect(app.config["DB_PATH"])
-    db.execute("UPDATE listings SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?", (lid,))
-    db.commit()
-    db.close()
+    assert c.post(f"/api/listings/{lid}/renew", {"duration": 7}).status_code == 400  # still live
+    sql(app, "UPDATE listings SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?", (lid,))
     assert c.get(f"/api/listings/{lid}").get_json()["listing"]["state"] == "expired"
     assert lid not in [x["id"] for x in c.get("/api/listings?per_page=60").get_json()["listings"]]
     other = login_as(AJWA)
     assert other.get(f"/api/listings/{lid}").get_json()["listing"]["state"] == "expired"
-    assert other.post(f"/api/listings/{lid}/sold").status_code == 403
-    r = c.post(f"/api/listings/{lid}/relist", {"duration": 30})
-    assert r.get_json()["listing"]["state"] == "active"
+    assert other.post(f"/api/listings/{lid}/renew", {"duration": 7}).status_code == 403
+    assert c.post(f"/api/listings/{lid}/renew", {"duration": 5}).status_code == 400
+    assert c.post(f"/api/listings/{lid}/renew", {"duration": 30}).get_json()["listing"]["state"] == "active"
     # delete removes the row and the photo file
     path = os.path.join(app.config["UPLOAD_DIR"], os.path.basename(l["images"][0]["url"]))
     assert os.path.exists(path)

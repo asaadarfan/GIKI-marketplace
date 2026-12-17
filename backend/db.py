@@ -1,10 +1,16 @@
-"""SQLite connection handling, schema creation and seeding."""
+"""SQLite connection handling, schema creation, upgrades and seeding."""
 import os
+import re
 import sqlite3
 
 from flask import current_app, g
 
+from .config import DEFAULT_CATEGORIES
+
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
+# Stored in the database file (PRAGMA user_version). Raise it and add a step to _migrate()
+# whenever an existing table in schema.sql changes.
+SCHEMA_VERSION = 2
 
 
 def connect(path):
@@ -29,18 +35,26 @@ def close_db(_exc=None):
 
 
 def init_db(app, reset=False):
-    """Create the schema (and seed demo data into an empty database)."""
+    """Create or upgrade the schema (and seed an empty database)."""
     path = app.config["DB_PATH"]
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if reset and os.path.exists(path):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
+    with open(SCHEMA_PATH, encoding="utf-8") as fh:
+        schema = fh.read()
     conn = connect(path)
     try:
         conn.execute("PRAGMA journal_mode = WAL")
-        with open(SCHEMA_PATH, encoding="utf-8") as fh:
-            conn.executescript(fh.read())
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        has_tables = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone()
+        if has_tables and version < SCHEMA_VERSION:
+            _migrate(app, conn, path, schema)
+        conn.executescript(schema)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0:
+            conn.executemany("INSERT INTO categories (name, icon) VALUES (?, ?)", DEFAULT_CATEGORIES)
         conn.commit()
         empty = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
         if empty and app.config.get("SEED_ON_EMPTY", True):
@@ -49,6 +63,87 @@ def init_db(app, reset=False):
     finally:
         conn.close()
 
+
+# ------------------------------------------------------------------ upgrades
+
+def _create_sql(schema, table, name):
+    """The CREATE TABLE statement of `table` from schema.sql, for a table called `name`."""
+    body = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \(\n(.*?)\n\);", schema, re.S).group(1)
+    return f"CREATE TABLE {name} (\n{body}\n)"
+
+
+def _rebuild(conn, schema, table, select=None):
+    """Give `table` its current definition, keeping its rows (SQLite can't alter a CHECK).
+
+    `select` maps new column names to SQL expressions over the old row; columns that exist
+    in both versions are copied as they are, and other new columns get their default.
+    """
+    select = select or {}
+    sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (table,)).fetchone()
+    old = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    conn.execute(_create_sql(schema, table, f"{table}_new"))
+    new = [r["name"] for r in conn.execute(f"PRAGMA table_info({table}_new)")]
+    columns = [c for c in new if c in old or c in select]
+    conn.execute(f"INSERT INTO {table}_new ({', '.join(columns)}) "
+                 f"SELECT {', '.join(select.get(c, c) for c in columns)} FROM {table}")
+    conn.execute(f"DROP TABLE {table}")
+    conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+    if sequence:  # never hand out the id of a deleted row again
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
+        conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, sequence["seq"]))
+
+
+def _migrate(app, conn, path, schema):
+    """Upgrade a version 1 database in place, all or nothing, after saving a copy of it."""
+    backup_path = f"{path}.before-v{SCHEMA_VERSION}"
+    if not os.path.exists(backup_path):
+        backup = sqlite3.connect(backup_path)
+        try:
+            conn.backup(backup)
+        finally:
+            backup.close()
+    app.logger.warning("Upgrading the database to version %s (copy saved as %s)", SCHEMA_VERSION, backup_path)
+
+    isolation, conn.isolation_level = conn.isolation_level, None
+    conn.execute("PRAGMA foreign_keys = OFF")  # otherwise dropping a table deletes what refers to it
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        for table in ("categories", "clear_out_sales", "wanted_posts"):
+            conn.execute(_create_sql(schema, table, table))
+        conn.executemany("INSERT INTO categories (name, icon) VALUES (?, ?)", DEFAULT_CATEGORIES)
+        conn.execute("INSERT OR IGNORE INTO categories (name) SELECT DISTINCT category FROM listings")
+
+        _rebuild(conn, schema, "users")
+        # Read the listing a report is about before `listings` itself is rebuilt.
+        _rebuild(conn, schema, "reports", {
+            "listing_title": "(SELECT l.title FROM listings l WHERE l.id = listing_id)",
+            "subject_user_id": "(SELECT l.seller_id FROM listings l WHERE l.id = listing_id)",
+            "status": "CASE status WHEN 'resolved' THEN 'upheld' ELSE status END",
+        })
+        _rebuild(conn, schema, "listings")
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT")
+        conn.execute("ALTER TABLE conversations ADD COLUMN buyer_notified INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE conversations ADD COLUMN seller_notified INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE conversations ADD COLUMN wanted_id INTEGER "
+                     "REFERENCES wanted_posts(id) ON DELETE SET NULL")
+        if app.config["SEED_DEMO"]:
+            from .seed import DEMO_EMAILS
+            conn.executemany("UPDATE users SET is_demo = 1 WHERE email = ?", [(e,) for e in DEMO_EMAILS])
+        broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            raise RuntimeError(f"Database upgrade failed: {len(broken)} broken references.")
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.isolation_level = isolation
+
+
+# ------------------------------------------------------------------ first start
 
 def _seed_empty_database(app, conn):
     from .seed import ADMIN_PASSWORD as DEMO_ADMIN_PASSWORD

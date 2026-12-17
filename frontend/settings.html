@@ -29,6 +29,11 @@
       <div class="fg"><label class="lbl" for="s-bio">Bio</label>
         <textarea class="fc" id="s-bio" maxlength="300" rows="3" placeholder="A line about you, e.g. what you usually sell or when you're on campus"></textarea>
         <div class="hint"><span id="s-bio-c">0</span>/300</div><div class="ferr" id="s-bio-e"></div></div>
+      <div class="fg"><label class="lbl" for="s-phone">Phone Number (optional)</label>
+        <input type="tel" class="fc" id="s-phone" maxlength="30" autocomplete="tel" placeholder="e.g. 0300 1234567"><div class="ferr" id="s-phone-e"></div>
+        <label class="accept" style="margin-top:.5rem;"><input type="checkbox" id="s-phone-vis">
+          <span>Show my phone number on my profile and listings</span></label>
+        <div class="hint">While this is off, nobody else sees your number, not even moderators or admins.</div></div>
       <div style="display:flex;justify-content:flex-end;gap:.5rem;">
         <a href="profile.html" class="btn btn-gh">View Profile</a>
         <button class="btn btn-pr" id="s-save" type="submit">Save Profile</button>
@@ -56,10 +61,16 @@
 
       <form class="card set-card danger-zone" id="delform" novalidate>
         <h3 style="color:var(--er);">Delete Account</h3>
-        <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;">Permanently deletes your account, your listings and photos, your conversations and the reviews you received. Reviews you wrote stay, under your name.</p>
-        <div class="fg"><label class="lbl" for="del-pw">Confirm with your password</label>
-          <input type="password" class="fc" id="del-pw" autocomplete="current-password"><div class="ferr" id="del-pw-e"></div></div>
-        <div style="display:flex;justify-content:flex-end;"><button class="btn btn-er" id="del-btn" type="submit">Delete My Account</button></div>
+        <div id="del-pending" hidden>
+          <div class="note note-wn" style="text-align:left;">Deletion requested<div style="font-weight:400;font-size:.8rem;margin-top:.2rem;">Reference <strong id="del-ref"></strong>, submitted <span id="del-date"></span>.</div></div>
+          <p style="font-size:.82rem;color:var(--tx2);margin-top:.7rem;">An administrator will complete your request within 30 days. You can use your account until then.</p>
+        </div>
+        <div id="del-new">
+          <p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;">Sends a deletion request to the administrators, who complete it within 30 days. Your profile, contact details, listings and photos are then removed for good. Messages you sent and reviews you wrote stay, but show &ldquo;Deleted user&rdquo; instead of your name.</p>
+          <div class="fg"><label class="lbl" for="del-pw">Confirm with your password</label>
+            <input type="password" class="fc" id="del-pw" autocomplete="current-password"><div class="ferr" id="del-pw-e"></div></div>
+          <div style="display:flex;justify-content:flex-end;"><button class="btn btn-er" id="del-btn" type="submit">Request Account Deletion</button></div>
+        </div>
       </form>
     </div>
   </div>

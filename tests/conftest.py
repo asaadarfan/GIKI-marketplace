@@ -1,6 +1,7 @@
 import io
 import os
 import shutil
+import sqlite3
 import sys
 
 import pytest
@@ -82,6 +83,17 @@ class Client:
         return r.get_json()["user"]
 
 
+def sql(app, query, params=()):
+    """Run one statement on the app's database, e.g. to move a date into the past."""
+    db = sqlite3.connect(app.config["DB_PATH"])
+    try:
+        rows = db.execute(query, params).fetchall()
+        db.commit()
+        return rows
+    finally:
+        db.close()
+
+
 @pytest.fixture
 def client(app):
     return Client(app)
@@ -111,6 +123,7 @@ def listing_form(**overrides):
         "price": "1500",
         "spots": '["Cafe", "TUC"]',
         "duration": "14",
+        "prohibited_ack": "true",
     }
     form.update(overrides)
     return form

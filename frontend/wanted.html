@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Wanted Posts &mdash; GIKI Marketplace</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<nav class="nav" id="nav"></nav>
+
+<div class="wrap">
+  <div class="head-row"><div><h1 class="page-title">Wanted Posts</h1>
+    <p class="page-sub">Looking for something nobody is selling? Post it here. Have something on the list? Message the student.</p></div></div>
+  <form class="card box" id="wform" novalidate>
+    <h3 style="margin-bottom:.7rem;">What are you looking for?</h3>
+    <div style="display:flex;gap:.7rem;flex-wrap:wrap;align-items:flex-start;">
+      <div style="flex:3 1 220px;"><label class="lbl" for="w-title">Item <span class="req">*</span></label>
+        <input class="fc" id="w-title" maxlength="80" placeholder="e.g. Organic Chemistry textbook"><div class="ferr" id="w-title-e"></div></div>
+      <div style="flex:1 1 150px;"><label class="lbl" for="w-price">Highest price (Rs., optional)</label>
+        <input type="number" class="fc" id="w-price" min="1" step="1" inputmode="numeric"><div class="ferr" id="w-price-e"></div></div>
+      <button class="btn btn-pr" id="w-save" type="submit" style="margin-top:1.62rem;">Post</button>
+    </div>
+  </form>
+  <h2 class="sec-title">Open wanted posts</h2>
+  <div class="box-grid" id="posts"><div class="loading"><span class="spin"></span></div></div>
+  <div id="mine-wrap" hidden><h2 class="sec-title">Your posts</h2><div class="box-grid" id="mine"></div></div>
+</div>
+
+<footer class="foot" id="foot"></footer>
+<script src="js/common.js"></script>
+<script src="js/pages/wanted.js"></script>
+</body>
+</html>

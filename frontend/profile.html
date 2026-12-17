@@ -22,6 +22,7 @@
         <span class="vrf" id="profadmin" hidden style="background:var(--ac);color:#fff;">Admin</span>
       </div>
       <p style="opacity:.75;font-size:.86rem;margin-top:.18rem;" id="profdept">&nbsp;</p>
+      <p style="opacity:.85;font-size:.84rem;margin-top:.18rem;" id="profphone" hidden></p>
       <p style="opacity:.85;font-size:.84rem;margin-top:.3rem;white-space:pre-wrap;max-width:640px;" id="profbio"></p>
       <div style="display:flex;gap:1.35rem;margin-top:.65rem;flex-wrap:wrap;">
         <div><div style="font-family:'Playfair Display',serif;font-size:1.35rem;font-weight:700;" id="mylistcnt">&ndash;</div><div style="font-size:.7rem;opacity:.7;">Active Listings</div></div>
@@ -44,7 +45,7 @@
       <p style="font-size:.83rem;color:var(--tx3);" id="mylistlbl">&nbsp;</p>
       <div style="display:flex;gap:.5rem;align-items:center;">
         <select id="lfilter" class="fc" style="width:auto;padding:.3rem .6rem;font-size:.78rem;" hidden aria-label="Filter listings">
-          <option value="all">All</option><option value="active">Active</option><option value="sold">Sold</option>
+          <option value="all">All</option><option value="active">Active</option><option value="reserved">Reserved</option><option value="sold">Sold</option>
           <option value="expired">Expired</option><option value="removed">Removed</option>
         </select>
         <a href="create-listing.html" class="btn btn-pr btn-sm" id="newbtn" hidden>+ New Listing</a>

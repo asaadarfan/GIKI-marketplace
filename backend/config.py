@@ -20,8 +20,8 @@ class Config:
     UPLOAD_DIR = os.environ.get("GIKI_UPLOAD_DIR", os.path.join(INSTANCE_DIR, "uploads"))
     FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 
-    # Dev mode returns the password-reset link in the API response (there is no
-    # mail server). Turn it off in production and wire up real email instead.
+    # Dev mode shows sign-up codes and password-reset links on screen, so the app can be
+    # tried without a mail server. Turn it off in production.
     DEV_MODE = _env_bool("GIKI_DEV_MODE", True)
     # Set to true when serving over HTTPS so the session cookie is Secure.
     COOKIE_SECURE = _env_bool("GIKI_COOKIE_SECURE", False)
@@ -38,6 +38,29 @@ class Config:
     # SEED_DEMO is false; with demo data it defaults to the public demo password.
     ADMIN_EMAIL = os.environ.get("GIKI_ADMIN_EMAIL", "admin@giki.edu.pk").strip().lower()
     ADMIN_PASSWORD = os.environ.get("GIKI_ADMIN_PASSWORD") or None
+
+    # Outgoing email (sign-up codes, password resets, reminders, new-message notices).
+    # Without SMTP_HOST nothing is sent: each email is written to the app log instead.
+    SMTP_HOST = os.environ.get("GIKI_SMTP_HOST", "").strip()
+    SMTP_PORT = int(os.environ.get("GIKI_SMTP_PORT") or 587)
+    SMTP_SECURITY = (os.environ.get("GIKI_SMTP_SECURITY") or "starttls").strip().lower()  # starttls | ssl | none
+    SMTP_USER = os.environ.get("GIKI_SMTP_USER", "").strip()
+    SMTP_PASSWORD = os.environ.get("GIKI_SMTP_PASSWORD", "")
+    MAIL_FROM = os.environ.get("GIKI_MAIL_FROM", "").strip()      # defaults to SMTP_USER
+    # The site's address, used for links in emails, e.g. https://market.example.com.
+    # Required with SMTP_HOST: a link built from the request could be forged by the sender.
+    PUBLIC_URL = os.environ.get("GIKI_PUBLIC_URL", "").strip().rstrip("/")
+
+    CODE_MINUTES = 15             # sign-up code lifetime (FR-03)
+    CODE_MAX_ATTEMPTS = 5
+    CODE_RESEND_SECONDS = 60
+    CODES_PER_DAY = 20            # per email address; limits guessing and inbox flooding
+
+    ONLINE_MINUTES = 5            # seen this recently = has the app open, so no email (FR-40)
+    EXPIRY_REMINDER_DAYS = 3      # FR-39
+    REPEAT_OFFENDER_REPORTS = 3   # BR-07: this many upheld reports ...
+    REPEAT_OFFENDER_DAYS = 180    # ... within this period
+    DELETION_DUE_DAYS = 30        # NFR-25
 
     SESSION_COOKIE_NAME = "giki_session"
     SESSION_HOURS = 24            # "Remember me" unchecked
@@ -57,11 +80,11 @@ class Config:
 
 EMAIL_DOMAIN = "giki.edu.pk"
 
-CATEGORIES = ["Textbooks", "Electronics", "Furniture", "Lab Components", "Sports", "Clothing", "Other"]
-CATEGORY_ICONS = {
-    "Textbooks": "📚", "Electronics": "💻", "Furniture": "🪑", "Lab Components": "🔬",
-    "Sports": "⚽", "Clothing": "👕", "Other": "📦",
-}
+# The categories a new database starts with. After that, admins manage them (table `categories`).
+DEFAULT_CATEGORIES = [
+    ("Textbooks", "📚"), ("Electronics", "💻"), ("Furniture", "🪑"), ("Lab Components", "🔬"),
+    ("Sports", "⚽"), ("Clothing", "👕"), ("Other", "📦"),
+]
 CONDITIONS = ["Brand New", "Like New", "Good", "Fair", "Used"]
 CONDITION_HINTS = {
     "Brand New": "sealed / never used",
@@ -71,11 +94,32 @@ CONDITION_HINTS = {
     "Used": "heavy use, minor issues possible",
 }
 SPOTS = ["Library Entrance", "Academic Block", "Cafe", "Hostel C", "TUC", "Hostel H9", "Lab Block", "Sports Ground"]
+# Public places suggested in the safety tip on listings and chats (SAF-02).
+MEETING_POINTS = ["Library Entrance", "Academic Block", "Cafe", "TUC", "Sports Ground"]
 DEPARTMENTS = ["CS", "EE", "ME", "CE", "CHE", "MGS", "SE", "Math"]
 YEARS = [1, 2, 3, 4]
 DURATIONS = [7, 14, 30]
 SATISFACTION = ["Excellent", "Good", "Fair", "Poor", "Very Poor"]
-REPORT_REASONS = ["Scam / Fake listing", "Inaccurate description", "Already sold", "Inappropriate content"]
+# The first two go to the top of the moderators' queue (SAF-03).
+PRIORITY_REASONS = ["Prohibited item", "Unsafe item"]
+REPORT_REASONS = PRIORITY_REASONS + ["Scam / Fake listing", "Inaccurate description", "Already sold",
+                                     "Inappropriate content"]
+USER_REPORT_REASONS = PRIORITY_REASONS + ["Abusive messages", "Scam or fraud", "Didn't show up", "Fake profile"]
+
+# SAF-01, shown before a first listing, in the rules and on the help page.
+PROHIBITED_ITEMS = ["Alcohol", "Drugs", "Weapons", "Stolen goods", "Counterfeit goods", "Pirated software",
+                    "Exam papers", "Graded work", "Copied course material"]
+# Titles of listings and wanted posts containing one of these are refused (BR-06). Deliberately
+# short and specific: it stops the obvious cases and reports catch the rest. Think of campus
+# titles before adding a word: "Beer & Johnston" is a mechanics textbook, "hash" a data structure.
+PROHIBITED_TERMS = [
+    "alcohol", "liquor", "whisky", "whiskey", "vodka",
+    "drugs", "hashish", "charas", "marijuana", "cannabis", "weed", "cocaine", "heroin",
+    "weapon", "weapons", "pistol", "revolver", "rifle", "handgun", "ammunition",
+    "stolen", "counterfeit", "fake currency", "first copy", "pirated", "cracked software",
+    "exam paper", "exam papers", "leaked paper", "leaked papers", "leaked exam",
+    "graded work", "graded assignment", "graded assignments", "solved assignment", "solved assignments",
+]
 
 LIMITS = {
     "name": (2, 60),
@@ -90,5 +134,10 @@ LIMITS = {
     "product": (2, 80),
     "comment": (0, 1000),
     "report_details": (0, 1000),
+    "decision_note": (3, 300),
+    "category": (2, 30),
+    "clear_out_tag": (3, 40),
+    "clear_out_days": 60,
+    "wanted_title": (3, 80),
     "meetup_days_ahead": 60,
 }

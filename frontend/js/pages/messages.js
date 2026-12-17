@@ -11,6 +11,7 @@
   var loadSeq = 0;
 
   var QUICK = ["Hi! Is this still available?", "Would you take a lower price?", "When and where can we meet?"];
+  var QUICK_WANTED = ["Hi! I have one of these. Are you still looking?", "What price did you have in mind?"];
 
   // ---------------------------------------------------------------- list
 
@@ -31,7 +32,7 @@
       return '<div class="citem' + (c.id === activeId ? " on" : "") + '" data-conv="' + c.id + '" role="button" tabindex="0">' +
         '<div class="cav">' + esc(c.other.initials) + "</div>" +
         '<div style="flex:1;min-width:0;">' +
-          '<div class="cnm">' + esc(c.other.name) + ' <span style="font-size:.69rem;font-weight:400;color:var(--tx3);">' + esc(c.other.dept) + "&middot;Y" + esc(c.other.year) + "</span></div>" +
+          '<div class="cnm">' + esc(c.other.name) + ' <span style="font-size:.69rem;font-weight:400;color:var(--tx3);">' + esc(c.other.dept) + (c.other.year ? "&middot;Y" + esc(c.other.year) : "") + "</span></div>" +
           '<div class="cpre" style="font-weight:600;color:var(--tx2);">' + esc(c.listing.icon) + " " + esc(c.listing.title) + "</div>" +
           '<div class="cpre"' + (c.unread ? ' style="color:var(--tx);font-weight:600;"' : "") + ">" + esc(previewText(c)) + "</div>" +
         "</div>" +
@@ -88,6 +89,8 @@
 
   function listingNote(c) {
     var s = c.listing.state;
+    if (s === "reserved") return "This item is reserved.";
+    if (s === "wanted_closed") return "This wanted post is closed.";
     if (s === "sold") return "This item has been marked as sold.";
     if (s === "expired") return "This listing has expired.";
     if (s === "removed") return "This listing was removed by a moderator.";
@@ -97,6 +100,7 @@
 
   function renderThread(keepInput) {
     var c = active.conversation, msgs = active.messages;
+    var isWanted = c.listing.state === "wanted" || c.listing.state === "wanted_closed";
     var draft = keepInput && $("msgin") ? $("msgin").value : "";
     var thumb = c.listing.image ? '<img src="' + esc(c.listing.image) + '" alt="">' : esc(c.listing.icon);
     var listingLink = c.listing.id && c.listing.state !== "deleted" && c.listing.state !== "removed" ?
@@ -105,9 +109,9 @@
     var canChat = c.other.active;
     var body = msgs.length ? msgs.map(messageHtml).join("") :
       '<div class="empty-ch" style="height:auto;margin:auto;text-align:center;"><div style="font-size:2rem;opacity:.4;">&#128075;</div>' +
-      '<p style="font-size:.84rem;margin:.3rem 0 .7rem;">Say hi to ' + esc(c.other.name.split(" ")[0]) + " about this item.</p>" +
+      '<p style="font-size:.84rem;margin:.3rem 0 .7rem;">Say hi to ' + esc(c.other.name.split(" ")[0]) + (isWanted ? " and tell them what you have.</p>" : " about this item.</p>") +
       '<div style="display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center;">' +
-      QUICK.map(function (q) { return '<button class="btn btn-gh btn-sm" data-quick="' + esc(q) + '">' + esc(q) + "</button>"; }).join("") + "</div></div>";
+      (isWanted ? QUICK_WANTED : QUICK).map(function (q) { return '<button class="btn btn-gh btn-sm" data-quick="' + esc(q) + '">' + esc(q) + "</button>"; }).join("") + "</div></div>";
 
     $("cpan").innerHTML =
       '<div class="chd" style="justify-content:space-between;">' +
@@ -115,18 +119,19 @@
           '<button class="back-btn" id="backbtn" aria-label="Back to conversations">&larr;</button>' +
           '<div class="cic">' + thumb + "</div>" +
           '<div style="min-width:0;">' +
-            '<div style="font-weight:600;font-size:.86rem;"><a href="profile.html?id=' + c.other.id + '">' + esc(c.other.name) + '</a> <span class="vrf">&#10003; Verified</span></div>' +
-            '<div style="font-size:.72rem;color:var(--tx3);margin-top:.06rem;letter-spacing:.01em;">' + esc(c.other.email) + "</div>" +
-            '<div style="font-size:.73rem;color:var(--tx3);">' + esc(c.other.dept) + " &middot; Year " + esc(c.other.year) + " &middot; " +
+            '<div style="font-weight:600;font-size:.86rem;"><a href="profile.html?id=' + c.other.id + '">' + esc(c.other.name) + "</a>" + (canChat ? ' <span class="vrf">&#10003; Verified</span>' : "") + "</div>" +
+            '<div style="font-size:.72rem;color:var(--tx3);margin-top:.06rem;letter-spacing:.01em;">' + (canChat ? esc(c.other.email) : "") + "</div>" +
+            '<div style="font-size:.73rem;color:var(--tx3);">' + (c.other.year ? esc(GIKI.deptYear(c.other)) + " &middot; " : "") +
               (c.role === "buyer" ? "Seller" : "Buyer") + " &middot; Re: " + listingLink +
               (c.listing.price ? " (" + esc(GIKI.price(c.listing.price)) + ")" : "") + "</div>" +
           "</div>" +
         "</div>" +
         '<div class="chd-acts">' +
           (canChat ? '<button class="btn btn-gh btn-sm" id="meetbtn" style="font-size:.75rem;">&#128197; Meetup</button>' : "") +
-          (c.role === "buyer" ? '<button class="btn btn-ol btn-sm" id="revbtn" style="font-size:.75rem;">&#9998; Review</button>' : "") +
+          (c.role === "buyer" && canChat ? '<button class="btn btn-ol btn-sm" id="revbtn" style="font-size:.75rem;">&#9998; Review</button>' : "") +
         "</div>" +
       "</div>" +
+      GIKI.safetyTip() +
       (note ? '<div style="background:#FFFBEB;border-bottom:1px solid #FDE68A;color:#92400e;font-size:.76rem;padding:.4rem 1.05rem;">' + esc(note) + "</div>" : "") +
       '<div class="cmsgs" id="cmsgs" aria-live="polite">' + body + "</div>" +
       (canChat ?
@@ -145,7 +150,7 @@
     }
     if ($("revbtn")) {
       $("revbtn").addEventListener("click", function () {
-        GIKI.openReviewModal({ sellerEmail: c.other.email, product: c.listing.title, listingId: c.listing.id });
+        GIKI.openReviewModal({ sellerEmail: c.other.email, product: c.listing.title.replace(/^Wanted: /, ""), listingId: c.listing.id });
       });
     }
     $("backbtn").addEventListener("click", closeThread);

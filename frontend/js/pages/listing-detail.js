@@ -19,13 +19,15 @@
         (L.removed_reason ? ": " + esc(L.removed_reason) : "") + ". It is hidden from everyone else.</div>";
     }
     if (L.is_owner) {
-      if (L.state === "sold") return '<div class="note note-er">Marked as sold ' + esc(GIKI.timeAgo(L.sold_at)) + ". Relist it if the sale fell through.</div>";
-      if (L.state === "expired") return '<div class="note note-wn">This listing expired ' + esc(GIKI.fmtDate(L.expires_at)) + ". Relist it to make it visible again.</div>";
+      if (L.state === "sold") return '<div class="note note-er">Marked as sold ' + esc(GIKI.timeAgo(L.sold_at)) + ". Sold is final.</div>";
+      if (L.state === "expired") return '<div class="note note-wn">This listing expired ' + esc(GIKI.fmtDate(L.expires_at)) + ". Renew it to make it visible again.</div>";
+      if (L.state === "reserved") return '<div class="note note-wn">Reserved for a buyer<div style="font-weight:400;font-size:.76rem;margin-top:.2rem;">It stays listed but shows as reserved, and doesn\'t expire. Make it available again if the buyer changes their mind.</div></div>';
       var days = GIKI.daysUntil(L.expires_at);
       return '<div class="note note-ok">&#10003; Your Listing &mdash; visible to all GIKI students<div style="font-weight:400;font-size:.76rem;margin-top:.2rem;">Expires in ' +
         days + " day" + (days !== 1 ? "s" : "") + " (" + esc(GIKI.fmtDate(L.expires_at)) + ")</div></div>";
     }
     if (L.state === "sold") return '<div class="note note-er">This item has been sold</div>';
+    if (L.state === "reserved") return '<div class="note note-wn">Reserved for another buyer<div style="font-weight:400;font-size:.76rem;margin-top:.2rem;">You can still message the seller in case it falls through.</div></div>';
     if (L.state === "expired") return '<div class="note note-wn">This listing has expired</div>';
     return "";
   }
@@ -35,8 +37,9 @@
     if (L.is_owner) {
       if (L.state !== "removed") {
         h += '<a href="create-listing.html?edit=' + L.id + '" class="btn btn-ol btn-fw">&#9998; Edit Listing</a>';
-        if (L.state === "active" || L.state === "expired") h += '<button class="btn btn-gh btn-fw" data-act="sold">&#10003; Mark as Sold</button>';
-        if (L.state === "sold" || L.state === "expired") h += '<button class="btn btn-pr btn-fw" data-act="relist">&#8635; Relist</button>';
+        GIKI.actionsFor(L).forEach(function (a) {
+          h += '<button class="btn ' + (a === "renew" ? "btn-pr" : "btn-gh") + ' btn-fw" data-act="' + a + '">' + GIKI.actionLabel(a) + "</button>";
+        });
         if (L.inquiries) {
           h += '<a href="messages.html" class="btn btn-gh btn-fw">&#128172; ' + L.inquiries + " buyer" + (L.inquiries !== 1 ? "s have" : " has") + " messaged you</a>";
         }
@@ -44,7 +47,7 @@
       h += '<button class="btn btn-gh btn-fw" data-act="delete" style="color:var(--er);">&#128465; Delete Listing</button>';
     } else if (L.conversation_id) {
       h += '<a class="btn btn-pr btn-lg btn-fw" href="messages.html?c=' + L.conversation_id + '">&#128172; Continue Chat</a>';
-    } else if (L.state === "active") {
+    } else if (L.state === "active" || L.state === "reserved") {
       h += '<button class="btn btn-pr btn-lg btn-fw" data-act="chat">&#128172; Chat with Seller</button>';
     }
     return h + "</div>";
@@ -63,6 +66,7 @@
     }).join("") + "</div>" : "";
     var spots = (L.spots || []).map(function (s) { return '<span class="bdg bp" style="font-size:.67rem;">&#128205; ' + esc(s) + "</span>"; }).join(" ");
     var stateBadge = { active: '<span class="bdg ba">Available</span>', sold: '<span class="bdg bs">SOLD</span>',
+      reserved: '<span class="bdg bf">Reserved</span>',
       expired: '<span class="bdg bf">Expired</span>', removed: '<span class="bdg bs">Removed</span>' }[L.state] || "";
     var s = L.seller, r = s.rating;
     var desc = L.description ? esc(L.description) : '<span class="muted">No description provided.</span>';
@@ -85,15 +89,19 @@
         '<h1 style="font-family:\'Playfair Display\',serif;font-size:1.3rem;font-weight:700;margin-bottom:.42rem;line-height:1.3;">' + esc(L.title) + "</h1>" +
         '<div class="dpr">' + GIKI.price(L.price) + "</div>" +
         '<p style="font-size:.83rem;color:var(--tx2);margin:1rem 0;line-height:1.7;white-space:pre-wrap;">' + desc + "</p>" +
+        (L.clear_out ? '<p style="font-size:.8rem;margin-bottom:.82rem;"><a class="co-chip" href="clear-outs.html?id=' + L.clear_out.id + '">&#129529; ' +
+          esc(L.clear_out.tag) + "</a> &nbsp;Pickup " + esc(GIKI.pickupText(L.clear_out)) + "</p>" : "") +
         '<div class="sc" style="margin-bottom:.82rem;">' +
           '<a class="sav" href="profile.html?id=' + s.id + '" title="View profile">' + esc(s.initials) + "</a>" +
           "<div>" +
             '<a class="seller-link" href="profile.html?id=' + s.id + '"><div class="snm">' + esc(s.name) + (L.is_owner ? " (you)" : "") + ' <span class="vrf">&#10003; Verified</span></div></a>' +
-            '<div class="sdt">' + esc(s.dept) + " &middot; Year " + esc(s.year) + "</div>" +
+            '<div class="sdt">' + esc(GIKI.deptYear(s)) + "</div>" +
+            (s.phone ? '<div class="sdt">&#128222; <a href="tel:' + esc(s.phone) + '">' + esc(s.phone) + "</a></div>" : "") +
             '<div class="srt srt-link" data-reviews="' + s.id + '" data-name="' + esc(s.name) + '" title="View all reviews">' + GIKI.stars(r.avg) +
               '&nbsp;<span style="font-size:.73rem;color:var(--tx3);">(' + r.count + " review" + (r.count !== 1 ? "s" : "") + ")</span></div>" +
           "</div>" +
         "</div>" +
+        GIKI.safetyTip() +
         actionsHtml() +
         (L.is_owner ? "" :
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:.82rem;">' +
@@ -127,23 +135,6 @@
     }
   }
 
-  async function submitReport() {
-    var btn = $("rep-submit");
-    GIKI.setBusy(btn, true, "Submitting…");
-    try {
-      await GIKI.api("POST", "/listings/" + L.id + "/report", { reason: $("rep-reason").value, details: $("rep-details").value.trim() });
-      GIKI.closeMdl("rep-mdl");
-      GIKI.toast("Report submitted. Thanks for keeping the marketplace safe.", "ok", 4000);
-      L.has_reported = true;
-      render();
-    } catch (err) {
-      GIKI.fail(err);
-      if (err.status === 409) { GIKI.closeMdl("rep-mdl"); L.has_reported = true; render(); }
-    } finally {
-      GIKI.setBusy(btn, false);
-    }
-  }
-
   document.addEventListener("click", async function (e) {
     var thumb = e.target.closest("[data-img]");
     if (thumb) {
@@ -159,17 +150,14 @@
     var a = act.getAttribute("data-act"), updated;
     if (a === "chat") startChat(act);
     else if (a === "report") {
-      $("rep-details").value = "";
-      $("rep-reason").selectedIndex = 0;
-      GIKI.openMdl("rep-mdl");
-    } else if (a === "sold") {
-      updated = await GIKI.markSold(L);
-      if (updated) { L = Object.assign(L, updated); render(); }
-    } else if (a === "relist") {
-      updated = await GIKI.relist(L);
-      if (updated) { L = Object.assign(L, updated); render(); }
-    } else if (a === "delete") {
-      if (await GIKI.deleteListing(L)) window.location.href = "profile.html#listings";
+      GIKI.openReport("Report Listing", "/listings/" + L.id, GIKI.meta.report_reasons, function () {
+        L.has_reported = true;
+        render();
+      });
+    } else {
+      updated = await GIKI.listingAction(a, L);
+      if (updated === true) window.location.href = "profile.html#listings";
+      else if (updated) { L = Object.assign(L, updated); render(); }
     }
   });
 
@@ -180,11 +168,5 @@
   });
 
   if (!id) { GIKI.boot().then(function () { notFound(); }).catch(GIKI.fail); return; }
-  GIKI.boot().then(function () {
-    $("rep-reason").innerHTML = GIKI.meta.report_reasons.map(function (x) {
-      return '<option value="' + esc(x) + '">' + esc(x) + "</option>";
-    }).join("");
-    $("rep-submit").addEventListener("click", submitReport);
-    return load();
-  }).catch(GIKI.fail);
+  GIKI.boot().then(load).catch(GIKI.fail);
 })();

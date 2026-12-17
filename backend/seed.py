@@ -5,17 +5,21 @@ Every seeded account uses the password GIKI@2024, except the admin
 With GIKI_SEED_DEMO=false only the admin account is created (seed_admin_only).
 """
 import json
+import datetime as dt
 from datetime import datetime, timedelta, timezone
 
 from werkzeug.security import generate_password_hash
 
-from .config import CATEGORY_ICONS
-from .utils import iso, utcnow
+from .config import DEFAULT_CATEGORIES
+from .utils import iso, pk_date, utcnow
 
 DEMO_PASSWORD = "GIKI@2024"
 ADMIN_PASSWORD = "Admin@2024"
 ADMIN_EMAIL = "admin@giki.edu.pk"
 ADMIN_NAME = "Marketplace Admin"
+# Gets the moderator role only while the admin password is the public demo one too: with a
+# private admin password, a moderator account anyone can open would defeat the purpose.
+DEMO_MODERATOR = "yousaf.rehman@giki.edu.pk"
 
 TEAM = [
     ("asaad.arfan@giki.edu.pk", "Asaad Arfan", "CS", 3),
@@ -39,6 +43,8 @@ SELLERS = [
     ("ahmed.butt@giki.edu.pk", "Ahmed Butt", "CS", 4),
     ("sana.malik@giki.edu.pk", "Sana Malik", "CHE", 2),
 ]
+
+DEMO_EMAILS = [email for email, *_ in TEAM + SELLERS]
 
 # seller index, title, price, category, condition, spots, icon, image, sold, age_days, views, description
 LISTINGS = [
@@ -217,13 +223,18 @@ def _review_date(label):
     return iso(dt)
 
 
-def demo_logins(admin_email=ADMIN_EMAIL, custom_admin_password=False):
-    """The sign-in page's "Test Accounts" buttons. The admin row is left out when the
+def demo_logins(conn, admin_email=ADMIN_EMAIL, custom_admin_password=False):
+    """The sign-in page's "Test Accounts" buttons. Moderator and admin are left out when the
     admin password was set privately (GIKI_ADMIN_PASSWORD)."""
-    rows = [{"email": email, "password": DEMO_PASSWORD, "admin": False} for email, *_ in TEAM[:2]]
+    rows = [(email, DEMO_PASSWORD) for email in DEMO_EMAILS[:2]]
     if not custom_admin_password:
-        rows.append({"email": admin_email, "password": ADMIN_PASSWORD, "admin": True})
-    return rows
+        rows += [(DEMO_MODERATOR, DEMO_PASSWORD), (admin_email, ADMIN_PASSWORD)]
+    out = []
+    for email, password in rows:
+        user = conn.execute("SELECT role FROM users WHERE email = ? AND status = 'active'", (email,)).fetchone()
+        if user and (email != DEMO_MODERATOR or user["role"] == "moderator"):
+            out.append({"email": email, "password": password, "role": user["role"]})
+    return out
 
 
 def seed_admin_only(conn, admin_email, admin_password):
@@ -243,15 +254,16 @@ def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
 
     def add_user(email, name, dept, year, role="user", pw_hash=demo_hash):
         cur = conn.execute(
-            "INSERT INTO users (email, name, dept, year, password_hash, role, created_at) VALUES (?,?,?,?,?,?,?)",
-            (email, name, dept, year, pw_hash, role, created))
+            "INSERT INTO users (email, name, dept, year, password_hash, role, is_demo, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)", (email, name, dept, year, pw_hash, role, role != "admin", created))
         return cur.lastrowid
 
     ids = {}
     ids[admin_email] = add_user(admin_email, ADMIN_NAME, "CS", 4, role="admin",
                                 pw_hash=generate_password_hash(admin_password))
     for email, name, dept, year in TEAM + SELLERS:
-        ids[email] = add_user(email, name, dept, year)
+        moderator = email == DEMO_MODERATOR and admin_password == ADMIN_PASSWORD
+        ids[email] = add_user(email, name, dept, year, role="moderator" if moderator else "user")
 
     listing_ids = []
     for (seller_idx, title, price, cat, cond, spots, icon, image, sold, age, views, desc) in LISTINGS:
@@ -261,7 +273,7 @@ def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
             """INSERT INTO listings (seller_id, title, description, price, category, condition, icon, spots, status,
                                      duration_days, views, created_at, updated_at, expires_at, sold_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (seller_id, title, desc, price, cat, cond, icon or CATEGORY_ICONS[cat], json.dumps(spots),
+            (seller_id, title, desc, price, cat, cond, icon or dict(DEFAULT_CATEGORIES)[cat], json.dumps(spots),
              "sold" if sold else "active", 30, views, iso(created_at), iso(created_at),
              iso(created_at + timedelta(days=30)), iso(now - timedelta(days=1)) if sold else None))
         listing_ids.append(cur.lastrowid)
@@ -312,6 +324,19 @@ def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
 
     # One open report so the admin moderation queue has something in it.
     conn.execute(
-        "INSERT INTO reports (listing_id, reporter_id, reason, details, created_at) VALUES (?,?,?,?,?)",
-        (listing_ids[7], ids["ajwa.aamir@giki.edu.pk"], "Inaccurate description",
+        "INSERT INTO reports (listing_id, listing_title, subject_user_id, reporter_id, reason, details, created_at) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (listing_ids[7], LISTINGS[7][1], ids[SELLERS[7][0]], ids["ajwa.aamir@giki.edu.pk"], "Inaccurate description",
          "The photo looks like a different ball from the one described.", iso(now - timedelta(hours=5))))
+
+    # A clear-out sale and two wanted posts, so those pages aren't empty.
+    today = dt.date.fromisoformat(pk_date())
+    cur = conn.execute("INSERT INTO clear_out_sales (seller_id, tag, pickup_start, pickup_end, created_at) "
+                       "VALUES (?,?,?,?,?)",
+                       (ids["ahmed.butt@giki.edu.pk"], "Graduating, everything must go", today.isoformat(),
+                        (today + timedelta(days=14)).isoformat(), iso(now)))
+    conn.execute("UPDATE listings SET clear_out_id = ? WHERE id = ?", (cur.lastrowid, listing_ids[10]))
+    for email, title, max_price, hours in (("sana.malik@giki.edu.pk", "Organic Chemistry textbook", 1200, 30),
+                                           ("hamza.iqbal@giki.edu.pk", "Second-hand bicycle", None, 5)):
+        conn.execute("INSERT INTO wanted_posts (user_id, title, max_price, created_at) VALUES (?,?,?,?)",
+                     (ids[email], title, max_price, iso(now - timedelta(hours=hours))))

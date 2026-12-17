@@ -1,6 +1,4 @@
-import os
-
-from conftest import ADMIN, AJWA, ALI, ASAAD, PASSWORD, USMAN, Client, listing_form, png_bytes, with_images
+from conftest import ADMIN, AJWA, ALI, ASAAD, PASSWORD, USMAN, Client, listing_form
 
 
 def test_admin_endpoints_require_admin(login_as, client):
@@ -59,11 +57,12 @@ def test_resolve_report_with_removal(login_as):
     login_as(ASAAD).post("/api/listings/8/report", {"reason": "Already sold"})
     reports = admin.get("/api/admin/reports").get_json()["reports"]
     assert len(reports) == 2
-    r = admin.post(f"/api/admin/reports/{reports[0]['id']}", {"action": "resolve", "remove_listing": True})
+    r = admin.post(f"/api/admin/reports/{reports[0]['id']}", {"action": "uphold", "hide_listing": True,
+                                                                    "note": "Item is gone"})
     assert r.status_code == 200
-    assert admin.get("/api/admin/reports").get_json()["reports"] == []  # both resolved
+    assert admin.get("/api/admin/reports").get_json()["reports"] == []  # both upheld
     assert admin.get("/api/admin/listings?state=removed").get_json()["listings"][0]["id"] == 8
-    assert admin.post(f"/api/admin/reports/{reports[0]['id']}", {"action": "dismiss"}).status_code == 400
+    assert admin.post(f"/api/admin/reports/{reports[0]['id']}", {"action": "dismiss", "note": "Changed my mind"}).status_code == 400
 
 
 def test_dismiss_report(login_as):
@@ -102,28 +101,3 @@ def test_logout_other_sessions(login_as):
     a, b = login_as(AJWA), login_as(AJWA)
     assert a.post("/api/me/logout-others").get_json()["signed_out"] == 1
     assert a.get("/api/auth/me").status_code == 200 and b.get("/api/auth/me").status_code == 401
-
-
-def test_delete_account_cascades(login_as, app):
-    c = login_as(ASAAD)
-    l = c.post("/api/listings", data=with_images(listing_form(), png_bytes())).get_json()["listing"]
-    path = os.path.join(app.config["UPLOAD_DIR"], os.path.basename(l["images"][0]["url"]))
-    c.post("/api/reviews", {"seller_email": USMAN, "product": "Calculus", "stars": 5})
-    assert c.delete("/api/me", {"password": "wrong"}).status_code == 400
-    assert c.delete("/api/me", {"password": PASSWORD}).status_code == 200
-    assert not os.path.exists(path)
-    assert c.get("/api/auth/me").status_code == 401
-    assert Client(app).post("/api/auth/login", {"email": ASAAD, "password": PASSWORD}).status_code == 401
-    usman = login_as(USMAN)
-    assert usman.get(f"/api/listings/{l['id']}").status_code == 404
-    assert usman.get("/api/conversations").get_json()["conversations"] == []
-    # the review they wrote stays, detached from the account
-    revs = usman.get("/api/users/6/reviews").get_json()["reviews"]
-    kept = [r for r in revs if r["from"] == "Asaad Arfan"]
-    assert len(kept) == 1 and kept[0]["is_mine"] is False
-
-
-def test_last_admin_cannot_delete_account(login_as):
-    admin = login_as(ADMIN)
-    r = admin.delete("/api/me", {"password": "Admin@2024"})
-    assert r.status_code == 400 and "only admin" in r.get_json()["error"]

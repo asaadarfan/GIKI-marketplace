@@ -10,7 +10,7 @@ import argparse
 import os
 import shutil
 
-from backend import create_app, init_db
+from backend import create_app, init_db, jobs
 
 
 def main():
@@ -31,6 +31,10 @@ def main():
 
     print(f"GIKI Marketplace running on http://{args.host}:{args.port}")
     print(f"Database: {app.config['DB_PATH']}")
+    if not app.config["SMTP_HOST"]:
+        print("Email: not set up (GIKI_SMTP_HOST), so emails are written to this log instead of being sent")
+    if not args.dev or os.environ.get("WERKZEUG_RUN_MAIN") == "true":  # with --dev, only in the reloaded process
+        jobs.start(app)
     if args.dev:
         app.run(host=args.host, port=args.port, debug=True)
         return

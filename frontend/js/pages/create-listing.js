@@ -10,6 +10,7 @@
   var selSpots = [];
   var draftKey = null;
   var ready = false;
+  var acknowledged = false;  // has seen the list of prohibited items
 
   var FIELD_MAP = {
     category: ["icat", "ecat", 1], title: ["ititl", "etitl", 1], description: ["idesc", "edesc", 1],
@@ -100,6 +101,14 @@
       "<br><b>Spots:</b> " + esc(selSpots.join(", ") || "—") + dur;
   }
 
+  // A phone number, or something like "room 214" or "Hostel 5 R-12".
+  var PRIVATE_INFO = /(\+?92|\b0)[\s-]*3(?:[\s-]*\d){9}|\b(?:room|rm|r)\b[\s.#:-]*(?:no\.?|number)?[\s.#:-]*[a-z]?-?\d{1,4}\b/i;
+
+  function checkPrivateInfo() {
+    $("desc-warn").classList.toggle("hit", PRIVATE_INFO.test($("idesc").value));
+    $("spot-warn").classList.toggle("hit", PRIVATE_INFO.test([$("custspot").value].concat(selSpots).join(" | ")));
+  }
+
   // ---------------------------------------------------------------- photos
 
   function renderThumbs() {
@@ -168,6 +177,8 @@
     var spots = GIKI.meta.spots.slice();
     selSpots.forEach(function (s) { if (spots.indexOf(s) === -1) spots.push(s); });
     $("ssel").innerHTML = spots.map(function (s) { return GIKI.spotOption(s, selSpots.indexOf(s) !== -1); }).join("");
+    checkPrivateInfo();
+    if (curSt === 3) buildSum();
   }
 
   function togSpot(s) {
@@ -246,6 +257,7 @@
     if (!valSt(1)) { goSt(1); return; }
     if (!valSt(2)) { goSt(2); return; }
     if (!valSt(3)) return;
+    if (!editId && !acknowledged) { GIKI.openMdl("ban-mdl"); return; }
     var fd = new FormData();
     fd.append("category", $("icat").value);
     fd.append("title", $("ititl").value.trim());
@@ -257,6 +269,7 @@
       fd.append("keep_images", JSON.stringify(photos.filter(function (p) { return p.id; }).map(function (p) { return p.id; })));
     } else {
       fd.append("duration", $("idur").value);
+      fd.append("prohibited_ack", "true");
     }
     var n = 0;
     photos.forEach(function (p) {
@@ -320,6 +333,10 @@
     $("pgsub").innerHTML = 'Update “' + esc(l.title) + '”. <a href="listing-detail.html?id=' + l.id + '" style="color:var(--pr);font-weight:600;">Cancel</a>';
     $("pbtn").innerHTML = "&#128190; Save Changes";
     $("durwrap").hidden = true;
+    if (GIKI.meta.categories.indexOf(l.category) === -1) {
+      // The category was deactivated since; this listing may keep it.
+      $("icat").insertAdjacentHTML("beforeend", '<option value="' + esc(l.category) + '">' + esc(l.category) + "</option>");
+    }
     $("icat").value = l.category;
     $("ititl").value = l.title;
     $("idesc").value = l.description;
@@ -332,6 +349,13 @@
 
   GIKI.boot({ active: "create-listing.html" }).then(async function (user) {
     fillSelects();
+    acknowledged = user.prohibited_ack;
+    $("ban-list").innerHTML = GIKI.meta.prohibited_items.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("");
+    $("ban-ok").addEventListener("click", function () {
+      acknowledged = true;
+      GIKI.closeMdl("ban-mdl");
+      publish();
+    });
     if (editId) {
       if (!(await loadForEdit())) return;
     } else {
@@ -346,6 +370,8 @@
       $(fid).addEventListener("input", function () { upPrev(); trigSave(); });
       $(fid).addEventListener("change", function () { upPrev(); trigSave(); });
     });
+    $("idesc").addEventListener("input", checkPrivateInfo);
+    $("custspot").addEventListener("input", checkPrivateInfo);
     document.querySelectorAll("[data-step]").forEach(function (b) {
       b.addEventListener("click", function () { goSt(Number(b.getAttribute("data-step"))); });
     });

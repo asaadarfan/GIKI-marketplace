@@ -1,43 +1,52 @@
-/* Seller actions on a listing (mark sold, relist, delete), shared by the
- * listing detail page and the "My Listings" tab. Each returns a Promise that
- * resolves to the updated listing (or true for delete), or null if cancelled
- * or failed (the error is already shown). */
+/* What a seller can do with a listing (reserve, release, mark sold, renew, delete), shared by
+ * the listing page and the "My Listings" tab.
+ *
+ * Available -> Reserved or Sold, Reserved -> Available or Sold. Sold is final; an expired
+ * listing has to be renewed first. */
 (function () {
   "use strict";
   var $ = GIKI.$;
 
-  function ensureRelistModal() {
-    if ($("relist-mdl")) return;
+  /** Button labels per state, in display order. */
+  var ACTIONS = {
+    active: ["reserve", "sold"],
+    reserved: ["release", "sold"],
+    expired: ["renew"],
+    sold: [],
+    removed: [],
+  };
+  var LABELS = { reserve: "Reserve", release: "Make Available", sold: "Mark Sold", renew: "Renew", "delete": "Delete" };
+
+  function ensureRenewModal() {
+    if ($("renew-mdl")) return;
     var opts = GIKI.meta.durations.map(function (d) {
       return '<option value="' + d + '"' + (d === 14 ? " selected" : "") + ">" + d + " days" + (d === 14 ? " (recommended)" : "") + "</option>";
     }).join("");
     document.body.insertAdjacentHTML("beforeend",
-      '<div class="mov" id="relist-mdl"><div class="mdl" style="max-width:400px;">' +
-      '<div class="mhd"><h3>Relist Item</h3><button class="mx" data-close="relist-mdl" aria-label="Close">&#10005;</button></div>' +
-      '<div class="mbd"><p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;" id="relist-text"></p>' +
-      '<div class="fg"><label class="lbl" for="relist-dur">Listing Duration</label><select class="fc" id="relist-dur">' + opts + "</select></div></div>" +
-      '<div class="mft"><button class="btn btn-gh" data-close="relist-mdl">Cancel</button><button class="btn btn-pr" id="relist-submit">Relist</button></div>' +
+      '<div class="mov" id="renew-mdl"><div class="mdl" style="max-width:400px;">' +
+      '<div class="mhd"><h3>Renew Listing</h3><button class="mx" data-close="renew-mdl" aria-label="Close">&#10005;</button></div>' +
+      '<div class="mbd"><p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;" id="renew-text"></p>' +
+      '<div class="fg"><label class="lbl" for="renew-dur">Listing Duration</label><select class="fc" id="renew-dur">' + opts + "</select></div></div>" +
+      '<div class="mft"><button class="btn btn-gh" data-close="renew-mdl">Cancel</button><button class="btn btn-pr" id="renew-submit">Renew</button></div>' +
       "</div></div>");
   }
 
-  GIKI.markSold = async function (listing) {
-    var ok = await GIKI.confirm("Mark as sold?", "“" + listing.title + "” will show as SOLD and buyers can no longer start new chats about it.", "Mark Sold");
-    if (!ok) return null;
+  async function change(listing, path, done) {
     try {
-      var r = await GIKI.api("POST", "/listings/" + listing.id + "/sold");
-      GIKI.toast("Marked as sold", "ok");
+      var r = await GIKI.api("POST", "/listings/" + listing.id + "/" + path);
+      GIKI.toast(done, "ok");
       return r.listing;
     } catch (err) {
       GIKI.fail(err);
       return null;
     }
-  };
+  }
 
-  GIKI.relist = function (listing) {
-    ensureRelistModal();
-    $("relist-text").textContent = "Put “" + listing.title + "” back on the marketplace.";
+  function renew(listing) {
+    ensureRenewModal();
+    $("renew-text").textContent = "Put “" + listing.title + "” back on the marketplace.";
     return new Promise(function (resolve) {
-      var btn = $("relist-submit"), modal = $("relist-mdl"), settled = false;
+      var btn = $("renew-submit"), modal = $("renew-mdl"), settled = false;
       function finish(v) {
         if (settled) return;
         settled = true;
@@ -49,44 +58,57 @@
       var observer = new MutationObserver(function () { if (!modal.classList.contains("open")) finish(null); });
       observer.observe(modal, { attributes: true, attributeFilter: ["class"] });
       btn.onclick = async function () {
-        GIKI.setBusy(btn, true, "Relisting…");
+        GIKI.setBusy(btn, true, "Renewing…");
         try {
-          var r = await GIKI.api("POST", "/listings/" + listing.id + "/relist", { duration: Number($("relist-dur").value) });
+          var r = await GIKI.api("POST", "/listings/" + listing.id + "/renew", { duration: Number($("renew-dur").value) });
           GIKI.toast("Your listing is live again", "ok");
-          var updated = r.listing;
-          finish(updated);
-          GIKI.closeMdl("relist-mdl");
+          finish(r.listing);
+          GIKI.closeMdl("renew-mdl");
         } catch (err) {
           GIKI.fail(err);
         } finally {
           GIKI.setBusy(btn, false);
         }
       };
-      GIKI.openMdl("relist-mdl");
+      GIKI.openMdl("renew-mdl");
     });
-  };
+  }
 
-  GIKI.deleteListing = async function (listing) {
-    var ok = await GIKI.confirm("Delete this listing?", "“" + listing.title + "” and its photos will be permanently deleted. This can't be undone.", "Delete", true);
-    if (!ok) return null;
-    try {
-      await GIKI.api("DELETE", "/listings/" + listing.id);
-      GIKI.toast("Listing deleted", "ok");
-      return true;
-    } catch (err) {
-      GIKI.fail(err);
-      return null;
+  /**
+   * Run one action. Resolves to the updated listing (true for delete), or to null if it was
+   * cancelled or failed (the error is already shown).
+   */
+  GIKI.listingAction = async function (action, listing) {
+    if (action === "reserve") return change(listing, "reserve", "Marked as reserved");
+    if (action === "release") return change(listing, "release", "Available again");
+    if (action === "renew") return renew(listing);
+    if (action === "sold") {
+      if (!(await GIKI.confirm("Mark as sold?", "“" + listing.title + "” will show as SOLD. This is final: " +
+          "a sold listing can't be put back on sale. If a buyer has only promised to take it, reserve it instead.", "Mark Sold"))) return null;
+      return change(listing, "sold", "Marked as sold");
     }
+    if (action === "delete") {
+      if (!(await GIKI.confirm("Delete this listing?", "“" + listing.title + "” and its photos will be permanently deleted. This can't be undone.", "Delete", true))) return null;
+      try {
+        await GIKI.api("DELETE", "/listings/" + listing.id);
+        GIKI.toast("Listing deleted", "ok");
+        return true;
+      } catch (err) {
+        GIKI.fail(err);
+      }
+    }
+    return null;
   };
 
-  /** Buttons for a seller's own listing card, keyed by state. */
+  GIKI.actionsFor = function (l) { return ACTIONS[l.state] || []; };
+  GIKI.actionLabel = function (a) { return LABELS[a]; };
+
+  /** Buttons for a seller's own listing card. */
   GIKI.ownerButtons = function (l) {
-    var b = [];
-    if (l.state !== "removed") b.push('<a class="btn btn-gh btn-sm" href="create-listing.html?edit=' + l.id + '">Edit</a>');
-    if (l.state === "active" || l.state === "expired") b.push('<button class="btn btn-gh btn-sm" data-act="sold" data-id="' + l.id + '">Mark Sold</button>');
-    if (l.state === "sold" || l.state === "expired") b.push('<button class="btn btn-gh btn-sm" data-act="relist" data-id="' + l.id + '">Relist</button>');
-    b.push('<button class="btn btn-gh btn-sm" data-act="delete" data-id="' + l.id + '" style="color:var(--er);">Delete</button>');
-    return b.join("");
+    function button(a, style) {
+      return '<button class="btn btn-gh btn-sm" data-act="' + a + '" data-id="' + l.id + '"' + (style || "") + ">" + LABELS[a] + "</button>";
+    }
+    return (l.state !== "removed" ? '<a class="btn btn-gh btn-sm" href="create-listing.html?edit=' + l.id + '">Edit</a>' : "") +
+      GIKI.actionsFor(l).map(function (a) { return button(a); }).join("") + button("delete", ' style="color:var(--er);"');
   };
-
 })();

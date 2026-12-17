@@ -14,6 +14,7 @@ from functools import wraps
 from flask import current_app, g, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import audit
 from .db import get_db
 from .utils import ApiError, iso, now_iso, utcnow
 
@@ -45,9 +46,10 @@ def create_session(db, user_id, remember):
     cfg = current_app.config
     lifetime = timedelta(days=cfg["REMEMBER_DAYS"]) if remember else timedelta(hours=cfg["SESSION_HOURS"])
     db.execute(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, user_agent) VALUES (?,?,?,?,?)",
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, user_agent, last_seen_at) "
+        "VALUES (?,?,?,?,?,?)",
         (token_hash(token), user_id, now_iso(), iso(utcnow() + lifetime),
-         (request.headers.get("User-Agent") or "")[:200]),
+         (request.headers.get("User-Agent") or "")[:200], now_iso()),
     )
     # Opportunistic cleanup of expired sessions.
     db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso(),))
@@ -81,14 +83,26 @@ def load_current_user():
     if not token or len(token) > 200:
         return
     th = token_hash(token)
-    row = get_db().execute(
-        """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    db = get_db()
+    row = db.execute(
+        """SELECT u.*, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'""",
         (th, now_iso()),
     ).fetchone()
     if row:
         g.user = dict(row)
         g.session_hash = th
+        last_seen = g.user.pop("last_seen_at")
+        if last_seen is None or last_seen <= iso(utcnow() - timedelta(seconds=60)):
+            db.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now_iso(), th))
+            db.commit()
+
+
+def is_online(db, user_id):
+    """True while the user has the app open (its pages call the API every 30 seconds)."""
+    cutoff = iso(utcnow() - timedelta(minutes=current_app.config["ONLINE_MINUTES"]))
+    return db.execute("SELECT 1 FROM sessions WHERE user_id = ? AND expires_at > ? AND last_seen_at > ?",
+                      (user_id, now_iso(), cutoff)).fetchone() is not None
 
 
 def login_required(view):
@@ -100,15 +114,28 @@ def login_required(view):
     return wrapper
 
 
-def admin_required(view):
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if g.get("user") is None:
-            raise ApiError(401, "Please sign in to continue.")
-        if g.user["role"] != "admin":
-            raise ApiError(403, "Admins only.")
-        return view(*args, **kwargs)
-    return wrapper
+def _role_required(roles, message):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            if g.get("user") is None:
+                raise ApiError(401, "Please sign in to continue.")
+            if g.user["role"] not in roles:
+                db = get_db()
+                audit.record(db, "access.denied", outcome="refused", details=request.endpoint or "")
+                db.commit()
+                raise ApiError(403, message)
+            return view(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+admin_required = _role_required(("admin",), "Admins only.")
+staff_required = _role_required(("moderator", "admin"), "Moderators only.")
+
+
+def is_staff():
+    return g.user["role"] in ("moderator", "admin")
 
 
 # ---------------------------------------------------------- login throttle
@@ -143,8 +170,11 @@ class LoginThrottle:
                                     f"{'s' if minutes != 1 else ''}.")
 
     def fail(self, email):
+        """Count a failure. Returns True if it is the one that locks sign-in."""
         with self._lock:
-            self._failures.setdefault(self._key(email), []).append(time.monotonic())
+            stamps = self._failures.setdefault(self._key(email), [])
+            stamps.append(time.monotonic())
+            return len(stamps) == current_app.config["LOGIN_MAX_FAILURES"]
 
     def reset(self, email):
         with self._lock:

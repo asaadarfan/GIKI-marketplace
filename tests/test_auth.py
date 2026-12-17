@@ -61,22 +61,6 @@ def test_csrf_header_required_for_mutations(app):
     assert raw.get("/api/meta").status_code == 200
 
 
-def test_register_and_auto_login(client):
-    r = client.post("/api/auth/register", {
-        "name": "  New   Student ", "email": "New.Student@giki.edu.pk", "dept": "EE", "year": "2",
-        "password": "secret123", "confirm_password": "secret123"})
-    assert r.status_code == 201, r.get_json()
-    u = r.get_json()["user"]
-    assert u["name"] == "New Student" and u["email"] == "new.student@giki.edu.pk" and u["year"] == 2
-    assert u["role"] == "user"
-    assert client.get("/api/auth/me").status_code == 200
-    # duplicate (case-insensitive)
-    other = Client(client.c.application)
-    r = other.post("/api/auth/register", {"name": "X Y", "email": "NEW.student@giki.edu.pk", "dept": "EE",
-                                          "year": 2, "password": "secret123"})
-    assert r.status_code == 409
-
-
 def test_register_validation(client):
     r = client.post("/api/auth/register", {"name": "A", "email": "a@gmail.com", "dept": "XX", "year": 9,
                                            "password": "short", "confirm_password": "nope"})

@@ -21,6 +21,13 @@ services:
       GIKI_SEED_DEMO: ${GIKI_SEED_DEMO:-true}
       GIKI_ADMIN_EMAIL: ${GIKI_ADMIN_EMAIL:-admin@giki.edu.pk}
       GIKI_ADMIN_PASSWORD: ${GIKI_ADMIN_PASSWORD:-}
+      GIKI_PUBLIC_URL: ${GIKI_PUBLIC_URL:-}
+      GIKI_SMTP_HOST: ${GIKI_SMTP_HOST:-}            # empty = emails go to the app log
+      GIKI_SMTP_PORT: ${GIKI_SMTP_PORT:-587}
+      GIKI_SMTP_SECURITY: ${GIKI_SMTP_SECURITY:-starttls}
+      GIKI_SMTP_USER: ${GIKI_SMTP_USER:-}
+      GIKI_SMTP_PASSWORD: ${GIKI_SMTP_PASSWORD:-}
+      GIKI_MAIL_FROM: ${GIKI_MAIL_FROM:-}
       GIKI_TRUST_PROXY: "true"      # Caddy is the only way in; trust its X-Forwarded-* headers
     volumes:
       - app_data:/data              # SQLite database + uploaded photos

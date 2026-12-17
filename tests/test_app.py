@@ -25,7 +25,7 @@ def test_not_found_and_traversal(client):
 def test_meta_matches_backend_constants(client):
     from backend import config
     m = client.get("/api/meta").get_json()
-    assert m["categories"] == config.CATEGORIES and m["spots"] == config.SPOTS
+    assert m["categories"] == [name for name, _ in config.DEFAULT_CATEGORIES] and m["spots"] == config.SPOTS
     assert m["limits"]["max_images"] == 5
 
 
@@ -56,8 +56,9 @@ def _login(app, email, password):
 
 def test_demo_mode_shows_test_accounts(client):
     rows = client.get("/api/meta").get_json()["demo_logins"]
-    assert [r["email"] for r in rows] == [ASAAD, "ajwa.aamir@giki.edu.pk", "admin@giki.edu.pk"]
-    assert rows[2]["admin"] is True
+    assert [r["email"] for r in rows] == [ASAAD, "ajwa.aamir@giki.edu.pk", "yousaf.rehman@giki.edu.pk",
+                                         "admin@giki.edu.pk"]
+    assert [r["role"] for r in rows] == ["user", "user", "moderator", "admin"]
 
 
 def test_demo_data_with_private_admin_password(tmp_path):
@@ -65,7 +66,11 @@ def test_demo_data_with_private_admin_password(tmp_path):
     assert _login(app, "admin@giki.edu.pk", "Admin@2024").status_code == 401
     assert _login(app, "admin@giki.edu.pk", "Secret123x").status_code == 200
     rows = app.test_client().get("/api/meta").get_json()["demo_logins"]
-    assert rows and not any(r["admin"] for r in rows)          # admin password never published
+    assert [r["role"] for r in rows] == ["user", "user"]  # no staff account is published
+    import sqlite3
+    db = sqlite3.connect(app.config["DB_PATH"])
+    assert db.execute("SELECT COUNT(*) FROM users WHERE role = 'moderator'").fetchone()[0] == 0
+    db.close()
 
 
 def test_production_first_start_creates_only_admin(tmp_path):

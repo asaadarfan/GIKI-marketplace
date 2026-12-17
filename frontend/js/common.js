@@ -69,6 +69,28 @@
 
   GIKI.qs = function (name) { return new URLSearchParams(window.location.search).get(name); };
 
+  /** "CS · Year 3"; empty for a deleted account, which has neither. */
+  GIKI.deptYear = function (u) {
+    return [u.dept, u.year ? "Year " + u.year : ""].filter(Boolean).join(" · ");
+  };
+
+  /** A calendar day from the API ("2026-12-18"), which must not shift with the time zone. */
+  GIKI.fmtDay = function (day) {
+    var p = String(day).split("-").map(Number);
+    return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString("en-PK", { weekday: "short", month: "short", day: "numeric" });
+  };
+  GIKI.pickupText = function (sale) {
+    return sale.pickup_start === sale.pickup_end ? GIKI.fmtDay(sale.pickup_start) :
+      GIKI.fmtDay(sale.pickup_start) + " to " + GIKI.fmtDay(sale.pickup_end);
+  };
+
+  /** The tip shown on every listing and at the top of every chat. */
+  GIKI.safetyTip = function () {
+    return '<div class="safety"><span aria-hidden="true">&#128737;</span><span><strong>Meet in a public place on campus</strong>, such as ' +
+      esc(GIKI.meta.meeting_points.join(", ")) + '. Check the item before you pay. ' +
+      '<a href="help.html">Safety tips</a></span></div>';
+  };
+
   GIKI.pal = function (id) { return ["#F3EFE9", "#E8F0FE", "#FEF3C7", "#F0FDF4", "#FDF2F8"][Math.abs(id || 0) % 5]; };
 
   GIKI.condBadge = function (c) {
@@ -103,10 +125,11 @@
 
   // ------------------------------------------------------------------ API client
 
-  function ApiError(status, message, fields) {
+  function ApiError(status, message, data) {
     this.status = status;
     this.message = message;
-    this.fields = fields || {};
+    this.data = data || {};
+    this.fields = this.data.fields || {};
     this.redirecting = false;
   }
   ApiError.prototype = Object.create(Error.prototype);
@@ -140,8 +163,7 @@
     var data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
-      var err = new ApiError(res.status, (data && data.error) || "Request failed (" + res.status + ").",
-        data && data.fields);
+      var err = new ApiError(res.status, (data && data.error) || "Request failed (" + res.status + ").", data);
       if (res.status === 401 && !opts.allow401) {
         err.redirecting = true;
         window.location.href = GIKI.loginUrl();
@@ -268,7 +290,8 @@
   // ------------------------------------------------------------------ shared markup
 
   var FOOT = '<strong>GIKI Marketplace</strong> &nbsp;|&nbsp; CS272 HCI &nbsp;|&nbsp; ' +
-    'Ajwa Aamir &middot; Asaad Arfan &middot; Asfar Javed &middot; Yousaf Rehman';
+    'Ajwa Aamir &middot; Asaad Arfan &middot; Asfar Javed &middot; Yousaf Rehman' +
+    '<div class="foot-links"><a href="help.html">Help &amp; Safety</a><a href="rules.html">Rules &amp; Privacy</a></div>';
 
   function navHtml() {
     return '' +
@@ -287,11 +310,20 @@
       '<a href="profile.html">&#128100; Profile</a>' +
       '<a href="profile.html#listings">&#128203; My Listings</a>' +
       '<a href="profile.html#saved">&#9825; Saved Items</a>' +
+      '<a href="clear-outs.html">&#129529; Clear-out Sales</a>' +
+      '<a href="wanted.html">&#128270; Wanted Posts</a>' +
       '<a href="settings.html">&#9881; Account Settings</a>' +
-      '<a href="admin.html" id="avadmin" hidden>&#128737; Admin Dashboard</a>' +
+      '<a href="help.html">&#10067; Help &amp; Safety</a>' +
+      '<a href="admin.html" id="avadmin" hidden></a>' +
       '<div class="av-sep"></div>' +
       '<button id="avout" class="av-dng">&#128682; Sign Out</button>' +
       "</div></div></div>";
+  }
+
+  // Help and rules can be read before signing in.
+  function guestNavHtml() {
+    return '<a href="index.html" class="nav-brand"><img src="images/logo.png" class="nav-logo" alt="GIKI Logo"><span>GIKI Marketplace</span></a>' +
+      '<div class="nav-acts"><a href="login.html" class="nav-sell">Sign In</a></div>';
   }
 
   function sharedModalsHtml(meta) {
@@ -323,6 +355,15 @@
       '<div class="mbd" id="revp-body" style="max-height:55vh;overflow-y:auto;padding-top:.4rem;"></div>' +
       '<div class="mft" style="justify-content:space-between;"><a class="btn btn-gh btn-sm" id="revp-profile" href="#">View seller profile</a><button class="btn btn-gh btn-sm" data-close="revp-mdl">Close</button></div>' +
       "</div></div>" +
+      // Report a listing or a user
+      '<div class="mov" id="rep-mdl"><div class="mdl">' +
+      '<div class="mhd"><h3 id="rep-title">Report</h3><button class="mx" data-close="rep-mdl" aria-label="Close">&#10005;</button></div>' +
+      '<div class="mbd"><div class="fg"><label class="lbl" for="rep-reason">Reason</label><select class="fc" id="rep-reason"></select></div>' +
+      '<div class="fg"><label class="lbl" for="rep-details">Details (optional)</label>' +
+      '<textarea class="fc" id="rep-details" rows="2" maxlength="1000" placeholder="Describe the issue&hellip;"></textarea></div>' +
+      '<p class="hint">Reports are reviewed by the marketplace moderators. The other person won\'t see who reported.</p></div>' +
+      '<div class="mft"><button class="btn btn-gh" data-close="rep-mdl">Cancel</button><button class="btn btn-er" id="rep-submit">Submit</button></div>' +
+      "</div></div>" +
       // Confirm dialog
       '<div class="mov" id="confirm-mdl"><div class="mdl" style="max-width:400px;">' +
       '<div class="mhd"><h3 id="cf-title">Are you sure?</h3></div>' +
@@ -345,9 +386,12 @@
   function fillNav(user) {
     $("avbtn").textContent = user.initials;
     $("avnm").textContent = user.name;
-    $("avdp").textContent = user.dept + " · Year " + user.year + (user.role === "admin" ? " · Admin" : "");
-    $("avadmin").hidden = user.role !== "admin";
+    var role = { admin: "Admin", moderator: "Moderator" }[user.role];
+    $("avdp").textContent = GIKI.deptYear(user) + (role ? " · " + role : "");
+    $("avadmin").hidden = !role;
+    $("avadmin").textContent = user.role === "admin" ? "🛡 Admin Dashboard" : "🛡 Moderation";
   }
+  GIKI.fillNav = fillNav;
 
   function wireNav() {
     var menu = $("avmenu");
@@ -395,7 +439,8 @@
 
   /**
    * Start a page: render the nav, load the signed-in user and the vocabularies.
-   * Redirects to the sign-in page when there is no session.
+   * Redirects to the sign-in page when there is no session, unless opts.guests is set:
+   * then GIKI.user is null for visitors who aren't signed in.
    */
   GIKI.boot = async function (opts) {
     opts = opts || {};
@@ -410,9 +455,19 @@
     }
     var foot = $("foot");
     if (foot) foot.innerHTML = FOOT;
-    var results = await Promise.all([GIKI.api("GET", "/auth/me"), GIKI.api("GET", "/meta")]);
+    var results = await Promise.all([
+      GIKI.api("GET", "/auth/me", undefined, { allow401: opts.guests }).catch(function (err) {
+        if (opts.guests && err.status === 401) return { user: null };
+        throw err;
+      }),
+      GIKI.api("GET", "/meta"),
+    ]);
     GIKI.user = results[0].user;
     GIKI.meta = results[1];
+    if (!GIKI.user) {
+      if (nav) nav.innerHTML = guestNavHtml();
+      return null;
+    }
     document.body.insertAdjacentHTML("beforeend", sharedModalsHtml(GIKI.meta));
     wireReviewModal();
     if (nav) {
@@ -436,6 +491,7 @@
     var overlay = "";
     if (l.state === "sold") overlay = '<div class="sold-ov">SOLD</div>';
     else if (l.state === "expired") overlay = '<div class="state-ov">EXPIRED</div>';
+    else if (l.state === "reserved") overlay = '<div class="res-tag">RESERVED</div>';
     else if (l.state === "removed") overlay = '<div class="state-ov removed">REMOVED</div>';
     var save = "";
     if (!l.is_owner && opts.saveButton !== false) {
@@ -455,6 +511,7 @@
       '<div class="cm"><span>' + spot + "</span>" +
       '<span class="rating-btn" data-reviews="' + l.seller.id + '" data-name="' + esc(l.seller.name) + '" title="View seller reviews">' +
       GIKI.stars(r.avg) + (r.count ? '<span style="font-size:.68rem;color:var(--tx3);"> (' + r.count + ")</span>" : "") + "</span></div>" +
+      (l.clear_out ? '<div class="cm"><a class="co-chip" href="clear-outs.html?id=' + l.clear_out.id + '" title="Clear-out sale">&#129529; ' + esc(l.clear_out.tag) + "</a></div>" : "") +
       '<div class="cm"><span style="background:var(--sf2);padding:1px 7px;border-radius:10px;">' + esc(l.seller.dept) +
       " &middot; Yr " + esc(l.seller.year) + '</span><span style="margin-left:auto;">' + esc(GIKI.timeAgo(l.created_at)) + "</span></div>" +
       acts + "</div></div>";
@@ -509,6 +566,33 @@
     } catch (err) {
       GIKI.fail(err);
     }
+  };
+
+  // ------------------------------------------------------------------ reports
+
+  /** Open the report dialog for `path` ("/listings/7" or "/users/3"). onDone runs once it's reported. */
+  GIKI.openReport = function (title, path, reasons, onDone) {
+    $("rep-title").textContent = title;
+    $("rep-reason").innerHTML = reasons.map(function (x) {
+      return '<option value="' + esc(x) + '">' + esc(x) + "</option>";
+    }).join("");
+    $("rep-details").value = "";
+    $("rep-submit").onclick = async function () {
+      var btn = this;
+      GIKI.setBusy(btn, true, "Submitting…");
+      try {
+        var r = await GIKI.api("POST", path + "/report", { reason: $("rep-reason").value, details: $("rep-details").value.trim() });
+        GIKI.closeMdl("rep-mdl");
+        GIKI.toast("Report submitted (" + r.reference + "). Thanks for keeping the marketplace safe.", "ok", 5000);
+        onDone();
+      } catch (err) {
+        GIKI.fail(err);
+        if (err.status === 409) { GIKI.closeMdl("rep-mdl"); onDone(); }
+      } finally {
+        GIKI.setBusy(btn, false);
+      }
+    };
+    GIKI.openMdl("rep-mdl");
   };
 
   // ------------------------------------------------------------------ reviews

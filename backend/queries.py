@@ -11,16 +11,19 @@ LISTING_SELECT = f"""
 SELECT l.*,
        CASE WHEN l.status = 'active' AND l.expires_at <= :now THEN 'expired' ELSE l.status END AS state,
        u.name AS seller_name, u.dept AS seller_dept, u.year AS seller_year, u.status AS seller_status,
+       CASE WHEN u.phone_visible = 1 THEN u.phone END AS seller_phone,
+       co.tag AS clear_out_tag, co.pickup_start, co.pickup_end,
        rs.avg_stars AS seller_avg, COALESCE(rs.review_count, 0) AS seller_reviews,
        (SELECT url FROM listing_images i WHERE i.listing_id = l.id ORDER BY i.position, i.id LIMIT 1) AS cover,
        EXISTS (SELECT 1 FROM saved_listings s WHERE s.listing_id = l.id AND s.user_id = :uid) AS is_saved
 FROM listings l
 JOIN users u ON u.id = l.seller_id
 LEFT JOIN {_RATINGS} rs ON rs.seller_id = l.seller_id
+LEFT JOIN clear_out_sales co ON co.id = l.clear_out_id
 """
 
 # Listings any signed-in user may see in public lists (browse, a seller's page).
-PUBLICLY_VISIBLE = ("l.status IN ('active', 'sold') AND NOT (l.status = 'active' AND l.expires_at <= :now) "
+PUBLICLY_VISIBLE = ("l.status IN ('active', 'reserved', 'sold') AND NOT (l.status = 'active' AND l.expires_at <= :now) "
                     "AND u.status = 'active'")
 
 
@@ -57,6 +60,9 @@ def listing_json(row, uid, images=None):
             "rating": rating(row["seller_avg"], row["seller_reviews"]),
         },
     }
+    if row["clear_out_id"] is not None:
+        data["clear_out"] = {"id": row["clear_out_id"], "tag": row["clear_out_tag"],
+                             "pickup_start": row["pickup_start"], "pickup_end": row["pickup_end"]}
     if row["state"] == "removed" and row["seller_id"] == uid:
         data["removed_reason"] = row["removed_reason"] or ""
     if images is not None:
@@ -75,7 +81,7 @@ def listing_images(db, listing_id):
 
 
 def user_json(row, private=False):
-    """Public profile fields; `private` adds what only the user themself sees."""
+    """Public profile fields; `private` adds what only the user themself and admins see."""
     data = {
         "id": row["id"],
         "name": row["name"],
@@ -86,6 +92,8 @@ def user_json(row, private=False):
         "role": row["role"],
         "created_at": row["created_at"],
     }
+    if row["phone"] and row["phone_visible"]:  # only if the user chose to show it (FR-21, FR-27)
+        data["phone"] = row["phone"]
     if private:
         data["email"] = row["email"]
         data["status"] = row["status"]
@@ -96,7 +104,7 @@ def user_stats(db, user_id, now):
     r = db.execute("SELECT AVG(stars) AS a, COUNT(*) AS c FROM reviews WHERE seller_id = ?", (user_id,)).fetchone()
     counts = db.execute(
         """SELECT
-             SUM(CASE WHEN status = 'active' AND expires_at > ? THEN 1 ELSE 0 END) AS active,
+             SUM(CASE WHEN status = 'reserved' OR (status = 'active' AND expires_at > ?) THEN 1 ELSE 0 END) AS active,
              SUM(CASE WHEN status = 'sold' THEN 1 ELSE 0 END) AS sold
            FROM listings WHERE seller_id = ?""", (now, user_id)).fetchone()
     return {

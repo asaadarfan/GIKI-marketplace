@@ -119,9 +119,38 @@ What each setting does:
 |---|---|
 | `DOMAIN` | Your domain. Leave it empty if you have none, and then also set `GIKI_COOKIE_SECURE=false`. |
 | `GIKI_COOKIE_SECURE=true` | Sign-in cookies are sent over HTTPS only. |
-| `GIKI_DEV_MODE=false` | Password-reset links are no longer shown on screen. There is no email yet, so the link is written to the app log instead. To find it, run `docker compose logs app \| grep "reset link"`. |
+| `GIKI_DEV_MODE=false` | Sign-up codes and password-reset links are no longer shown on screen. **Set up email too (next section), otherwise new students can't finish signing up.** |
 | `GIKI_SEED_DEMO=false` | Starts with an empty marketplace containing only the admin account. Use `true` if you want the demo accounts and listings, for example for a class demo. Note that the demo users' passwords are public in the README. |
 | `GIKI_ADMIN_PASSWORD` | The admin's password on the **first** start. After that, change it in Account Settings. Keep the single quotes. |
+
+### Email
+
+New students need the code from a verification email before they can sign in. Any SMTP service works. With a Gmail account:
+
+1. Turn on **2-Step Verification** for the Google account, then create an **app password** at `https://myaccount.google.com/apppasswords`.
+2. Add these lines to `/opt/giki/.env`, with your own values:
+
+```bash
+cat >> .env <<'EOF'
+GIKI_PUBLIC_URL=https://market.example.com
+GIKI_SMTP_HOST=smtp.gmail.com
+GIKI_SMTP_USER=you@gmail.com
+GIKI_SMTP_PASSWORD='your app password'
+EOF
+```
+
+3. If the site is already running, apply it with `docker compose up -d`.
+4. Test it: create an account on the site with a real GIKI address and check that the code arrives. It may land in the spam folder.
+
+- `GIKI_PUBLIC_URL` is the address students use, without a slash at the end. Without a domain, use `http://<Elastic IP>`.
+- Other services may need `GIKI_SMTP_PORT`, `GIKI_SMTP_SECURITY` (`starttls`, `ssl` or `none`) or `GIKI_MAIL_FROM` (if the sender differs from the user name).
+- Gmail allows about 500 emails a day.
+
+Until email is set up, each email is written to the app log instead. You can read a student's code there and pass it on:
+
+```bash
+docker compose logs app | grep "EMAIL NOT SENT"
+```
 
 ## 7. Let GitHub sign in to AWS
 
@@ -216,12 +245,31 @@ The pipeline deploys only once a sign-in is set: either the two secrets from 7A 
 | Task | How |
 |---|---|
 | Deploy a change | `git push` to `main` |
-| Roll back | **Actions → CI/CD**: open an older successful run on `main` → **Re-run all jobs**. That run deploys its own commit again. |
+| Roll back | **Actions → CI/CD**: open an older successful run on `main` → **Re-run all jobs**. That run deploys its own commit again. To go back to a version from before an upgrade of the database, restore the copy too (see below). |
 | Look at the server | Connect with Session Manager (step 6), then `sudo -i`, then `cd /opt/giki`. |
 | See what's running | `docker compose ps` |
 | Follow the app logs | `docker compose logs -f app` |
 | Restart | `docker compose restart` |
 | Change a setting | Edit `.env`, then run `docker compose up -d` |
+| See why email isn't arriving | `docker compose logs app \| grep -i email` |
+
+### After an update that upgrades the database
+
+The app upgrades its database by itself when the new version starts, and first saves a copy of the old one. The log says `Upgrading the database to version 2`.
+
+- **Once everything works, delete the copy**, because it contains personal data:
+
+  ```bash
+  docker compose exec app rm /data/giki_marketplace.db.before-v2
+  ```
+
+- **To go back to the old version**, deploy the old commit (see "Roll back" above), then restore the copy. Everything that happened since the upgrade is lost:
+
+  ```bash
+  docker compose stop app
+  docker compose run --rm --no-deps app sh -c 'cd /data && rm -f giki_marketplace.db-wal giki_marketplace.db-shm && mv giki_marketplace.db.before-v2 giki_marketplace.db'
+  docker compose start app
+  ```
 
 ## Troubleshooting
 
@@ -234,7 +282,7 @@ The pipeline deploys only once a sign-in is set: either the two secrets from 7A 
 | `The security token included in the request is invalid` | The access-key secrets are wrong or the key was deleted. Create a new key (step 7A.6) and update both secrets. |
 | Site doesn't load | Check that the security group allows ports 80 and 443 and that the domain points at the Elastic IP. Then check `docker compose logs caddy`. |
 | Certificate errors | The domain must point at the server *before* Caddy can get a certificate. Fix the DNS, then run `docker compose restart caddy`. |
-| Deploy says the app is not healthy | Run `docker compose logs app`. A common cause is `GIKI_ADMIN_PASSWORD` not meeting the rules (8+ characters with a letter and a digit) when `GIKI_SEED_DEMO=false`. |
+| Deploy says the app is not healthy | Run `docker compose logs app`. A common cause is `GIKI_ADMIN_PASSWORD` not meeting the rules (8+ characters with a letter and a digit) when `GIKI_SEED_DEMO=false`, or `GIKI_SMTP_HOST` being set without `GIKI_PUBLIC_URL`. |
 
 ## Rough monthly cost (on-demand pricing)
 
