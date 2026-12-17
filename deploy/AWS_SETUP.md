@@ -21,7 +21,8 @@ EC2 server (/opt/giki): docker compose runs two containers
 ```
 
 - **Why EC2 and not App Runner or ECS?** The app stores its data in an SQLite file and saves photos to disk. On App Runner and ECS the disk is wiped whenever the app restarts, so the data would be lost. An EC2 server keeps its disk.
-- **Why sign-ins without keys?** GitHub signs in to AWS with a short-lived OIDC token, so no AWS access keys are stored in GitHub. The deploy runs through Systems Manager, so the server needs no SSH port and no SSH key.
+- **How does GitHub sign in to AWS?** Either with an IAM user's access key, stored as a GitHub secret (this works on the AWS Free plan), or keylessly with a short-lived OIDC token (this needs the Paid plan). See step 7.
+- **Why no SSH?** The deploy runs through Systems Manager, so the server needs no SSH port and no SSH key.
 
 Throughout this guide, replace these placeholders with your own values:
 
@@ -122,7 +123,37 @@ What each setting does:
 | `GIKI_SEED_DEMO=false` | Starts with an empty marketplace containing only the admin account. Use `true` if you want the demo accounts and listings, for example for a class demo. Note that the demo users' passwords are public in the README. |
 | `GIKI_ADMIN_PASSWORD` | The admin's password on the **first** start. After that, change it in Account Settings. Keep the single quotes. |
 
-## 7. Let GitHub sign in to AWS (OIDC)
+## 7. Let GitHub sign in to AWS
+
+There are two ways. Do **one** of them.
+
+- **7A, access key:** works on the AWS **Free plan**. GitHub stores a long-lived AWS key as a secret.
+- **7B, OIDC role:** keyless and more secure, but AWS only allows identity providers on the **Paid plan**.
+
+### 7A. Access key (works on the Free plan)
+
+1. Open **IAM → Users → Create user**. Set **User name** to `giki-github-deploy`. Leave console access off, and click **Next**.
+2. On the permissions page, click **Next** without choosing anything, then click **Create user**.
+3. Open the new user and choose **Add permissions → Create inline policy → JSON**.
+4. Paste the contents of [`deploy/aws/github-deploy-policy.json`](aws/github-deploy-policy.json). Before saving, replace every `REGION`, `ACCOUNT_ID` and `INSTANCE_ID` in it.
+5. Click **Next**, name the policy `giki-deploy`, and click **Create policy**.
+6. On the user's **Security credentials** tab, choose **Create access key**.
+   - Choose **Application running outside AWS**, then click **Next** and **Create access key**.
+   - Copy both the **Access key ID** and the **Secret access key**. AWS shows the secret only once.
+7. In GitHub, open the repository and go to **Settings → Secrets and variables → Actions**. On the **Secrets** tab, create these two repository secrets:
+
+| Name | Value |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | The access key ID |
+| `AWS_SECRET_ACCESS_KEY` | The secret access key |
+
+The key can only push the `giki-marketplace` image and send commands to this one server.
+
+Keep the key secret. Never put it in a file in the repository. If it leaks, open the user's **Security credentials** tab, deactivate and delete the key, and create a new one.
+
+You can now skip 7B and go to step 8. In step 8, **don't** create `AWS_ROLE_ARN`.
+
+### 7B. OIDC role (keyless; needs the Paid plan)
 
 1. Open **IAM → Identity providers → Add provider**.
    - **Provider type:** OpenID Connect
@@ -150,16 +181,16 @@ The role can only be used by workflows on the `main` branch of this repository. 
 
 ## 8. Tell the pipeline where everything is
 
-In GitHub, open the repository and go to **Settings → Secrets and variables → Actions**. On the **Variables** tab, create these four repository variables:
+In GitHub, open the repository and go to **Settings → Secrets and variables → Actions**. On the **Variables** tab, create these repository variables:
 
 | Name | Value |
 |---|---|
 | `AWS_REGION` | e.g. `ap-south-1` |
-| `AWS_ROLE_ARN` | The role ARN from step 7 |
 | `ECR_REPOSITORY` | `giki-marketplace` |
 | `EC2_INSTANCE_ID` | Your `INSTANCE_ID` |
+| `AWS_ROLE_ARN` | **Only if you used 7B:** the role ARN |
 
-Until `AWS_ROLE_ARN` is set, the pipeline only tests and builds; it never deploys.
+The pipeline deploys only once a sign-in is set: either the two secrets from 7A or `AWS_ROLE_ARN` from 7B. Until then, it only tests and builds. If both are set, the access key is used.
 
 ## 9. First deploy
 
@@ -199,7 +230,8 @@ Until `AWS_ROLE_ARN` is set, the pipeline only tests and builds; it never deploy
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | The role's trust policy must match `repo:asaadarfan/GIKI-marketplace:ref:refs/heads/main` exactly, including upper and lower case (step 7). |
 | `InvalidInstanceId` in the deploy job | The server isn't connected to Systems Manager. Check that `giki-ec2-role` is attached (instance → **Actions → Security → Modify IAM role**) and wait a few minutes. The server should then appear under **Systems Manager → Fleet Manager**. |
 | `.env is missing` | Do step 6. |
-| `AccessDenied` on `ssm:SendCommand` or ECR | The inline policy still contains a placeholder, or names the wrong region or instance (step 7.5). |
+| `AccessDenied` on `ssm:SendCommand` or ECR | The inline policy still contains a placeholder, or names the wrong region or instance (step 7A.4 or 7B.5). |
+| `The security token included in the request is invalid` | The access-key secrets are wrong or the key was deleted. Create a new key (step 7A.6) and update both secrets. |
 | Site doesn't load | Check that the security group allows ports 80 and 443 and that the domain points at the Elastic IP. Then check `docker compose logs caddy`. |
 | Certificate errors | The domain must point at the server *before* Caddy can get a certificate. Fix the DNS, then run `docker compose restart caddy`. |
 | Deploy says the app is not healthy | Run `docker compose logs app`. A common cause is `GIKI_ADMIN_PASSWORD` not meeting the rules (8+ characters with a letter and a digit) when `GIKI_SEED_DEMO=false`. |

@@ -5,9 +5,12 @@
 #   Push to main (once AWS is set up, see deploy/AWS_SETUP.md):
 #                                 push the image to Amazon ECR and deploy it to the EC2 server.
 #
-# Repository variables used (Settings > Secrets and variables > Actions > Variables):
-#   AWS_REGION, AWS_ROLE_ARN, ECR_REPOSITORY, EC2_INSTANCE_ID
-# Until AWS_ROLE_ARN is set, the pipeline only tests and builds; nothing is deployed.
+# Settings > Secrets and variables > Actions:
+#   Variables: AWS_REGION, ECR_REPOSITORY, EC2_INSTANCE_ID
+#   How GitHub signs in to AWS, set ONE of these:
+#     - Secrets AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (an IAM user's access key), or
+#     - Variable AWS_ROLE_ARN (keyless OIDC role; needs an AWS account on the Paid plan).
+# Until one of them is set, the pipeline only tests and builds; nothing is deployed.
 
 name: CI/CD
 
@@ -69,9 +72,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write           # lets the job sign in to AWS with GitHub's OIDC token
+      id-token: write           # only used for the keyless OIDC sign-in (AWS_ROLE_ARN)
     env:
-      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != '' }}
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (secrets.AWS_ACCESS_KEY_ID != '' || vars.AWS_ROLE_ARN != '') }}
     outputs:
       image: ${{ steps.tags.outputs.image }}
       pushed: ${{ steps.tags.outputs.pushed }}
@@ -82,7 +85,10 @@ jobs:
         if: env.PUSH == 'true'
         uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          # Uses the access key if one is set, otherwise the OIDC role.
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_ACCESS_KEY_ID == '' && vars.AWS_ROLE_ARN || '' }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Sign in to Amazon ECR
@@ -168,7 +174,10 @@ jobs:
       - name: Sign in to AWS
         uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          # Uses the access key if one is set, otherwise the OIDC role.
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_ACCESS_KEY_ID == '' && vars.AWS_ROLE_ARN || '' }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Deploy through AWS Systems Manager

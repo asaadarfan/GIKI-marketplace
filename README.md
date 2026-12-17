@@ -198,7 +198,7 @@ deploy/
   ec2-user-data.sh        First-boot script for the EC2 server (installs Docker)
   ci-deploy.sh            Runs in GitHub Actions: sends the deploy to the server
   remote-deploy.sh        Runs on the server: pulls the new image and restarts
-  aws/*.json              IAM policies for the GitHub deploy role
+  aws/*.json              IAM policy + OIDC trust policy for GitHub deploys
 ```
 
 ---
