@@ -2,7 +2,7 @@
  *
  * Exposes one global, GIKI, with: the API client, HTML escaping and
  * formatting helpers, the nav bar, toasts, modals, the listing card, the
- * "save to watchlist" toggle, the review-a-seller form and the reviews popup.
+ * "save to watchlist" toggle, the rate-a-trade form and the ratings popup.
  *
  * Every value that came from a user is passed through GIKI.esc() before it is
  * put into HTML.
@@ -100,7 +100,7 @@
 
   GIKI.stars = function (avg) {
     if (avg === null || avg === undefined) {
-      return '<span style="font-size:.73rem;color:var(--tx3)">No reviews</span>';
+      return '<span style="font-size:.73rem;color:var(--tx3)">No ratings</span>';
     }
     var h = "";
     for (var i = 1; i <= 5; i++) h += i <= Math.round(avg) ? "⭐" : "☆";
@@ -301,7 +301,6 @@
       '<input type="search" id="navq" placeholder="Search listings&#8230;" autocomplete="off" aria-label="Search listings" maxlength="100"></div>' +
       '<div class="nav-acts">' +
       '<a href="messages.html" class="nav-lnk" id="msgnav">Messages<span id="msgbdg" style="display:none;background:var(--er);color:#fff;border-radius:10px;font-size:.65rem;font-weight:700;padding:.05rem .35rem;margin-left:.28rem;vertical-align:middle;line-height:1.2;"></span></a>' +
-      '<a href="#" class="nav-lnk hide-sm" id="navrev">&#9998; Review</a>' +
       '<a href="create-listing.html" class="nav-sell">+ Sell</a>' +
       '<div class="av-wrap" id="avwrap">' +
       '<button class="av-btn" id="avbtn" aria-haspopup="true" aria-label="Account menu">?</button>' +
@@ -327,33 +326,27 @@
   }
 
   function sharedModalsHtml(meta) {
-    var sat = (meta.satisfaction || []).map(function (s) {
-      return '<option value="' + esc(s) + '">' + esc(s) + "</option>";
-    }).join("");
     var starSpans = [1, 2, 3, 4, 5].map(function (v) {
       return '<span class="rv-star" data-v="' + v + '" role="button" tabindex="0" aria-label="' + v + ' star' + (v > 1 ? "s" : "") + '">&#9733;</span>';
     }).join("");
     return '' +
-      // Review a seller
+      // Rate the other person in a sold trade (FR-45)
       '<div class="mov" id="rev-mdl"><div class="mdl" style="max-width:445px;">' +
-      '<div class="mhd"><h3>&#9998; Review a Seller</h3><button class="mx" data-close="rev-mdl" aria-label="Close">&#10005;</button></div>' +
+      '<div class="mhd"><h3 id="rv-title">&#9733; Rate this trade</h3><button class="mx" data-close="rev-mdl" aria-label="Close">&#10005;</button></div>' +
       '<div class="mbd">' +
-      '<p class="hint" style="margin:-.2rem 0 .8rem;">You can review sellers you have messaged about an item.</p>' +
-      '<div class="fgrp" id="rv-seller-fixed" hidden><label class="flbl">Seller</label><div id="rv-seller-name" style="font-weight:600;font-size:.9rem;"></div></div>' +
-      '<div class="fgrp" id="rv-seller-wrap"><label class="flbl" for="rv-seller">Seller email <span style="color:var(--er)">*</span></label><input type="email" id="rv-seller" class="fc" placeholder="seller@giki.edu.pk" autocomplete="off"><div class="ferr" id="rv-seller-e"></div></div>' +
-      '<div class="fgrp"><label class="flbl" for="rv-prod">What did you buy? <span style="color:var(--er)">*</span></label><input type="text" id="rv-prod" class="fc" placeholder="e.g. Calculus Textbook" maxlength="80"><div class="ferr" id="rv-prod-e"></div></div>' +
-      '<div class="fgrp"><label class="flbl">Star rating <span style="color:var(--er)">*</span></label><div id="rv-stars" style="display:flex;gap:.28rem;margin-top:.18rem;">' + starSpans + '</div><div class="ferr" id="rv-stars-e"></div></div>' +
-      '<div class="fgrp"><label class="flbl" for="rv-sat">Overall satisfaction</label><select id="rv-sat" class="fc"><option value="">Select&hellip;</option>' + sat + "</select></div>" +
-      '<div class="fgrp"><label class="flbl" for="rv-txt">Comments (optional)</label><textarea id="rv-txt" class="fc" maxlength="1000" placeholder="Share your experience with this seller&#8230;"></textarea></div>' +
+      '<p class="hint" id="rv-about" style="margin:-.2rem 0 .8rem;"></p>' +
+      '<div class="fgrp"><label class="flbl">Your rating <span style="color:var(--er)">*</span></label><div id="rv-stars" style="display:flex;gap:.28rem;margin-top:.18rem;">' + starSpans + '</div><div class="ferr" id="rv-stars-e"></div></div>' +
+      '<div class="fgrp"><label class="flbl" for="rv-txt">Comment (optional)</label><textarea id="rv-txt" class="fc" maxlength="1000" placeholder="How did the trade go?"></textarea><div class="ferr" id="rv-txt-e"></div></div>' +
+      '<p class="hint" style="margin:0;">You can rate each trade once, and a rating can\'t be changed afterwards.</p>' +
       "</div>" +
-      '<div class="mft"><button class="btn btn-gh" data-close="rev-mdl">Cancel</button><button class="btn btn-pr" id="rv-submit">Submit Review</button></div>' +
+      '<div class="mft"><button class="btn btn-gh" data-close="rev-mdl">Cancel</button><button class="btn btn-pr" id="rv-submit">Submit Rating</button></div>' +
       "</div></div>" +
-      // Reviews popup
+      // Ratings popup
       '<div class="mov" id="revp-mdl"><div class="mdl" style="max-width:500px;">' +
-      '<div class="mhd"><div><h3 id="revp-title" style="margin-bottom:.18rem;">Reviews</h3><div id="revp-meta" style="font-size:.78rem;color:var(--tx3);"></div></div>' +
+      '<div class="mhd"><div><h3 id="revp-title" style="margin-bottom:.18rem;">Ratings</h3><div id="revp-meta" style="font-size:.78rem;color:var(--tx3);"></div></div>' +
       '<button class="mx" data-close="revp-mdl" aria-label="Close">&#10005;</button></div>' +
       '<div class="mbd" id="revp-body" style="max-height:55vh;overflow-y:auto;padding-top:.4rem;"></div>' +
-      '<div class="mft" style="justify-content:space-between;"><a class="btn btn-gh btn-sm" id="revp-profile" href="#">View seller profile</a><button class="btn btn-gh btn-sm" data-close="revp-mdl">Close</button></div>' +
+      '<div class="mft" style="justify-content:space-between;"><a class="btn btn-gh btn-sm" id="revp-profile" href="#">View profile</a><button class="btn btn-gh btn-sm" data-close="revp-mdl">Close</button></div>' +
       "</div></div>" +
       // Report a listing or a user
       '<div class="mov" id="rep-mdl"><div class="mdl">' +
@@ -403,10 +396,6 @@
       if (!$("avwrap").contains(e.target)) menu.style.display = "none";
     });
     $("avout").addEventListener("click", GIKI.logout);
-    $("navrev").addEventListener("click", function (e) {
-      e.preventDefault();
-      GIKI.openReviewModal({});
-    });
     // Outside the home page, searching jumps to the home page with the query.
     var q = $("navq");
     if (!document.body.hasAttribute("data-home")) {
@@ -469,7 +458,7 @@
       return null;
     }
     document.body.insertAdjacentHTML("beforeend", sharedModalsHtml(GIKI.meta));
-    wireReviewModal();
+    wireRatingModal();
     if (nav) {
       fillNav(GIKI.user);
       GIKI.refreshUnread();
@@ -507,9 +496,9 @@
       '<span class="cbdg">' + GIKI.condBadge(l.condition) + "</span>" + save + overlay + "</div>" +
       '<div class="cb">' +
       '<div class="ct" title="' + esc(l.title) + '">' + esc(l.title) + "</div>" +
-      '<div class="cp">' + GIKI.price(l.price) + "</div>" +
+      '<div class="cp">' + GIKI.price(l.price) + (l.negotiable ? ' <span class="neg-chip" style="font-size:.64rem;padding:1px 6px;">Negotiable</span>' : "") + "</div>" +
       '<div class="cm"><span>' + spot + "</span>" +
-      '<span class="rating-btn" data-reviews="' + l.seller.id + '" data-name="' + esc(l.seller.name) + '" title="View seller reviews">' +
+      '<span class="rating-btn" data-ratings="' + l.seller.id + '" data-name="' + esc(l.seller.name) + '" title="View seller ratings">' +
       GIKI.stars(r.avg) + (r.count ? '<span style="font-size:.68rem;color:var(--tx3);"> (' + r.count + ")</span>" : "") + "</span></div>" +
       (l.clear_out ? '<div class="cm"><a class="co-chip" href="clear-outs.html?id=' + l.clear_out.id + '" title="Clear-out sale">&#129529; ' + esc(l.clear_out.tag) + "</a></div>" : "") +
       '<div class="cm"><span style="background:var(--sf2);padding:1px 7px;border-radius:10px;">' + esc(l.seller.dept) +
@@ -532,11 +521,11 @@
       GIKI.toggleSave(Number(saveBtn.getAttribute("data-save")));
       return;
     }
-    var rev = t.closest("[data-reviews]");
+    var rev = t.closest("[data-ratings]");
     if (rev) {
       e.preventDefault();
       e.stopPropagation();
-      GIKI.openReviewsPopup(Number(rev.getAttribute("data-reviews")), rev.getAttribute("data-name"));
+      GIKI.openRatingsPopup(Number(rev.getAttribute("data-ratings")), rev.getAttribute("data-name"));
       return;
     }
     if (t.closest("button, a, input, select, textarea, label")) return;
@@ -595,7 +584,7 @@
     GIKI.openMdl("rep-mdl");
   };
 
-  // ------------------------------------------------------------------ reviews
+  // ------------------------------------------------------------------ ratings (FR-45)
 
   var rvStars = 0, rvContext = {};
 
@@ -605,7 +594,7 @@
     });
   }
 
-  function wireReviewModal() {
+  function wireRatingModal() {
     var stars = document.querySelectorAll("#rev-mdl .rv-star");
     stars.forEach(function (s) {
       var v = Number(s.getAttribute("data-v"));
@@ -616,105 +605,102 @@
       });
     });
     $("rv-stars").addEventListener("mouseleave", function () { paintStars(rvStars); });
-    $("rv-submit").addEventListener("click", submitReview);
+    $("rv-submit").addEventListener("click", submitRating);
   }
 
-  /** ctx: {sellerEmail | sellerId+sellerName, product, listingId} — any of them may be missing. */
-  GIKI.openReviewModal = function (ctx) {
+  /** ctx: {conversationId, otherName, role ("buyer" | "seller": the current user's side), listingTitle} */
+  GIKI.openRatingModal = function (ctx) {
     rvContext = ctx || {};
     rvStars = 0;
-    var fixed = !!rvContext.sellerId;
-    $("rv-seller-fixed").hidden = !fixed;
-    $("rv-seller-wrap").hidden = fixed;
-    $("rv-seller-name").textContent = rvContext.sellerName || "";
-    $("rv-seller").value = rvContext.sellerEmail || "";
-    $("rv-prod").value = rvContext.product || "";
+    var them = rvContext.role === "buyer" ? "seller" : "buyer";
+    $("rv-title").textContent = "★ Rate " + (rvContext.otherName || "this trade");
+    $("rv-about").textContent = "How was " + (rvContext.otherName || "the other person") + " as the " + them +
+      (rvContext.listingTitle ? " of \u201c" + rvContext.listingTitle + "\u201d" : "") + "?";
     $("rv-txt").value = "";
-    $("rv-sat").value = "";
-    GIKI.fieldErrors(null, { seller_email: ["rv-seller", "rv-seller-e"], product: ["rv-prod", "rv-prod-e"], stars: [null, "rv-stars-e"] });
+    GIKI.fieldErrors(null, { score: [null, "rv-stars-e"], comment: ["rv-txt", "rv-txt-e"] });
     paintStars(0);
     GIKI.openMdl("rev-mdl");
-    if (rvContext.sellerEmail || fixed) setTimeout(function () { (rvContext.product ? $("rv-stars").querySelector(".rv-star") : $("rv-prod")).focus(); }, 80);
+    setTimeout(function () { $("rv-stars").querySelector(".rv-star").focus(); }, 80);
   };
-  window.openRevModal = function () { GIKI.openReviewModal({}); };
 
-  async function submitReview() {
-    var body = {
-      seller_email: $("rv-seller").value.trim(),
-      product: $("rv-prod").value.trim(),
-      stars: rvStars,
-      satisfaction: $("rv-sat").value,
-      comment: $("rv-txt").value.trim(),
-    };
-    if (rvContext.sellerId) {
-      delete body.seller_email;
-      body.seller_id = rvContext.sellerId;
-    }
-    var local = {};
-    if (!rvContext.sellerId && !body.seller_email) local.seller_email = "Please enter seller email.";
-    if (!body.product) local.product = "Please enter what you bought.";
-    if (!rvStars) local.stars = "Please select a star rating.";
-    var map = { seller_email: ["rv-seller", "rv-seller-e"], product: ["rv-prod", "rv-prod-e"], stars: [null, "rv-stars-e"] };
-    if (Object.keys(local).length) {
-      GIKI.fieldErrors({ fields: local }, map);
+  async function submitRating() {
+    var map = { score: [null, "rv-stars-e"], comment: ["rv-txt", "rv-txt-e"] };
+    if (!rvStars) {
+      GIKI.fieldErrors({ fields: { score: "Please choose 1 to 5 stars." } }, map);
       return;
-    }
-    if (rvContext.listingId && rvContext.sellerEmail && body.seller_email &&
-        body.seller_email.toLowerCase() === rvContext.sellerEmail.toLowerCase()) {
-      body.listing_id = rvContext.listingId;
     }
     var btn = $("rv-submit");
     GIKI.setBusy(btn, true, "Submitting…");
     try {
-      var r = await GIKI.api("POST", "/reviews", body);
+      var r = await GIKI.api("POST", "/ratings", {
+        conversation_id: rvContext.conversationId, score: rvStars, comment: $("rv-txt").value.trim(),
+      });
       GIKI.closeMdl("rev-mdl");
-      GIKI.toast(r.updated ? "Your review of " + r.seller.name + " was updated" : "Review submitted!", "ok");
-      document.dispatchEvent(new CustomEvent("giki:reviewed", { detail: r }));
+      GIKI.toast("Thanks — your rating was saved", "ok");
+      document.dispatchEvent(new CustomEvent("giki:rated", { detail: r }));
     } catch (err) {
-      if (!GIKI.fieldErrors(err, map) || err.status === 403) GIKI.fail(err);
+      if (!GIKI.fieldErrors(err, map) || err.status === 403 || err.status === 409) GIKI.fail(err);
     } finally {
       GIKI.setBusy(btn, false);
     }
   }
 
-  GIKI.reviewHtml = function (r, opts) {
-    opts = opts || {};
+  /** One rating. Administrators get a Delete button for abusive ones. */
+  GIKI.ratingHtml = function (r) {
     var ini = (r.from || "?").split(/\s+/).filter(Boolean).map(function (p) { return p[0]; }).join("").slice(0, 2).toUpperCase();
-    var del = opts.deletable && r.is_mine ?
-      '<button class="btn btn-gh btn-sm" data-del-review="' + r.id + '" style="font-size:.68rem;padding:1px 7px;margin-left:.3rem;">Delete</button>' : "";
-    return '<div style="display:flex;gap:.68rem;padding:.75rem 0;border-bottom:1px solid var(--bd);">' +
+    var del = GIKI.user && GIKI.user.role === "admin" ?
+      '<button class="btn btn-gh btn-sm" data-del-rating="' + r.id + '" style="font-size:.68rem;padding:1px 7px;margin-left:.3rem;">Delete</button>' : "";
+    var about = (r.as === "buyer" ? "As a buyer" : "As a seller") + (r.listing_title ? " · " + r.listing_title : "");
+    return '<div class="rating-item" style="display:flex;gap:.68rem;padding:.75rem 0;border-bottom:1px solid var(--bd);">' +
       '<div class="sav" style="font-size:.82rem;flex-shrink:0;">' + esc(ini) + "</div>" +
       '<div style="flex:1;min-width:0;">' +
       '<div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">' +
       '<span style="font-weight:600;font-size:.86rem;">' + esc(r.from) + "</span>" +
       '<span style="font-size:.72rem;color:var(--tx3);">' + esc(r.dept) + "</span>" +
-      (r.satisfaction ? '<span style="font-size:.71rem;color:var(--tx3);background:var(--sf2);padding:1px 6px;border-radius:8px;">' + esc(r.satisfaction) + "</span>" : "") +
-      '<span style="font-size:.82rem;">' + GIKI.starRow(r.stars) + "</span>" +
+      '<span style="font-size:.82rem;">' + GIKI.starRow(r.score) + "</span>" +
       '<span style="font-size:.72rem;color:var(--tx3);margin-left:auto;">' + esc(GIKI.fmtDate(r.created_at)) + del + "</span>" +
       "</div>" +
-      (r.product ? '<div style="font-size:.74rem;color:var(--tx3);margin-top:.1rem;">Re: ' + esc(r.product) + "</div>" : "") +
+      '<div style="font-size:.74rem;color:var(--tx3);margin-top:.1rem;">' + esc(about) + "</div>" +
       (r.comment ? '<p style="font-size:.82rem;color:var(--tx2);margin-top:.22rem;white-space:pre-wrap;">' + esc(r.comment) + "</p>" : "") +
       "</div></div>";
   };
 
-  GIKI.openReviewsPopup = async function (sellerId, sellerName) {
-    $("revp-title").textContent = (sellerName || "Seller") + " — Reviews";
+  GIKI.ratingSummary = function (rating) {
+    return rating.count ? "⭐ " + rating.avg.toFixed(1) + " from " + rating.count + " rating" + (rating.count !== 1 ? "s" : "") :
+      "No ratings yet";
+  };
+
+  GIKI.openRatingsPopup = async function (userId, name) {
+    $("revp-title").textContent = (name || "Seller") + " — Ratings";
     $("revp-meta").textContent = "Loading…";
     $("revp-body").innerHTML = '<p style="text-align:center;padding:2rem;"><span class="spin"></span></p>';
-    $("revp-profile").href = "profile.html?id=" + encodeURIComponent(sellerId);
+    $("revp-profile").href = "profile.html?id=" + encodeURIComponent(userId);
     GIKI.openMdl("revp-mdl");
     try {
-      var r = await GIKI.api("GET", "/users/" + sellerId + "/reviews");
-      $("revp-meta").textContent = r.rating.count ?
-        "⭐ " + r.rating.avg.toFixed(1) + " · " + r.rating.count + " review" + (r.rating.count !== 1 ? "s" : "") : "No reviews yet";
-      $("revp-body").innerHTML = r.reviews.length ? r.reviews.map(function (x) { return GIKI.reviewHtml(x); }).join("") :
-        '<p style="text-align:center;padding:2rem;color:var(--tx3);">No reviews yet.</p>';
+      var r = await GIKI.api("GET", "/users/" + userId + "/ratings");
+      $("revp-meta").textContent = GIKI.ratingSummary(r.rating) + " · from people who traded with them";
+      $("revp-body").innerHTML = r.ratings.length ? r.ratings.map(GIKI.ratingHtml).join("") :
+        '<p style="text-align:center;padding:2rem;color:var(--tx3);">No ratings yet.</p>';
     } catch (err) {
       $("revp-meta").textContent = "";
       $("revp-body").innerHTML = '<p style="text-align:center;padding:2rem;color:var(--er);">' + esc(err.message) + "</p>";
     }
   };
-  window.openRevPopup = GIKI.openReviewsPopup;
+
+  // Administrators remove abusive ratings wherever ratings are listed.
+  document.addEventListener("click", async function (e) {
+    var del = e.target.closest && e.target.closest("[data-del-rating]");
+    if (!del) return;
+    if (!(await GIKI.confirm("Delete this rating?", "It is removed from the profile for good.", "Delete", true))) return;
+    try {
+      await GIKI.api("DELETE", "/ratings/" + del.getAttribute("data-del-rating"));
+      del.closest(".rating-item").remove();
+      GIKI.toast("Rating deleted", "ok");
+      document.dispatchEvent(new CustomEvent("giki:rated", { detail: {} }));
+    } catch (err) {
+      GIKI.fail(err);
+    }
+  });
 
   /** Render a spot picker (multi or single select) into `el`. */
   GIKI.spotOption = function (spot, selected) {

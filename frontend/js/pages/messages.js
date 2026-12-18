@@ -98,6 +98,21 @@
     return "";
   }
 
+  // Once the listing is sold, buyer and seller rate each other once (FR-45).
+  function ratingHtml(c) {
+    var r = c.rating || {};
+    if (r.can_rate) {
+      return '<button class="btn btn-ol btn-sm" id="revbtn" style="font-size:.75rem;">&#9733; Rate ' + esc(c.other.name.split(" ")[0]) + "</button>";
+    }
+    if (r.given && r.given.to_this_person) {
+      return '<span class="hint" title="You rated this trade" style="font-size:.74rem;white-space:nowrap;">You rated: ' + GIKI.starRow(r.given.score) + "</span>";
+    }
+    if (c.listing.state === "sold" && r.reason) {
+      return '<span class="hint" title="' + esc(r.reason) + '" style="font-size:.72rem;max-width:12rem;">' + esc(r.reason) + "</span>";
+    }
+    return "";
+  }
+
   function renderThread(keepInput) {
     var c = active.conversation, msgs = active.messages;
     var isWanted = c.listing.state === "wanted" || c.listing.state === "wanted_closed";
@@ -120,7 +135,6 @@
           '<div class="cic">' + thumb + "</div>" +
           '<div style="min-width:0;">' +
             '<div style="font-weight:600;font-size:.86rem;"><a href="profile.html?id=' + c.other.id + '">' + esc(c.other.name) + "</a>" + (canChat ? ' <span class="vrf">&#10003; Verified</span>' : "") + "</div>" +
-            '<div style="font-size:.72rem;color:var(--tx3);margin-top:.06rem;letter-spacing:.01em;">' + (canChat ? esc(c.other.email) : "") + "</div>" +
             '<div style="font-size:.73rem;color:var(--tx3);">' + (c.other.year ? esc(GIKI.deptYear(c.other)) + " &middot; " : "") +
               (c.role === "buyer" ? "Seller" : "Buyer") + " &middot; Re: " + listingLink +
               (c.listing.price ? " (" + esc(GIKI.price(c.listing.price)) + ")" : "") + "</div>" +
@@ -128,7 +142,7 @@
         "</div>" +
         '<div class="chd-acts">' +
           (canChat ? '<button class="btn btn-gh btn-sm" id="meetbtn" style="font-size:.75rem;">&#128197; Meetup</button>' : "") +
-          (c.role === "buyer" && canChat ? '<button class="btn btn-ol btn-sm" id="revbtn" style="font-size:.75rem;">&#9998; Review</button>' : "") +
+          ratingHtml(c) +
         "</div>" +
       "</div>" +
       GIKI.safetyTip() +
@@ -150,7 +164,7 @@
     }
     if ($("revbtn")) {
       $("revbtn").addEventListener("click", function () {
-        GIKI.openReviewModal({ sellerEmail: c.other.email, product: c.listing.title.replace(/^Wanted: /, ""), listingId: c.listing.id });
+        GIKI.openRatingModal({ conversationId: c.id, otherName: c.other.name, role: c.role, listingTitle: c.listing.title });
       });
     }
     $("backbtn").addEventListener("click", closeThread);
@@ -158,7 +172,7 @@
 
   function sigOf(r) {
     return r.messages.map(function (m) { return m.id + (m.meetup ? m.meetup.status : ""); }).join(",") +
-      "|" + r.conversation.listing.state + "|" + r.conversation.other.active;
+      "|" + r.conversation.listing.state + "|" + r.conversation.other.active + "|" + JSON.stringify(r.conversation.rating || null);
   }
 
   async function openConv(id, opts) {
@@ -333,6 +347,9 @@
       renderSpotPick(meetSpots());
     });
     $("meet-submit").addEventListener("click", submitMeet);
+    document.addEventListener("giki:rated", function () {
+      if (activeId) openConv(activeId, { silent: true });
+    });
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) { loadList(); if (activeId) openConv(activeId, { silent: true }); }
     });

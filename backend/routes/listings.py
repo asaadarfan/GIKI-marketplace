@@ -6,7 +6,7 @@ from datetime import timedelta
 from flask import Blueprint, current_app, g, jsonify, request
 
 from ..auth import is_staff, login_required
-from ..config import CONDITIONS, DURATIONS, LIMITS, REPORT_REASONS
+from ..config import CONDITIONS, LIMITS, REPORT_REASONS
 from ..db import get_db
 from ..images import delete_image_files, save_images
 from ..moderation import report_reference
@@ -86,7 +86,7 @@ def _category_icon(db, name):
     return db.execute("SELECT icon FROM categories WHERE name = ?", (name,)).fetchone()["icon"]
 
 
-def _validate_listing_form(db, form, with_duration, current_category=None):
+def _validate_listing_form(db, form, current_category=None):
     v = Validator(form)
     categories = [r["name"] for r in db.execute("SELECT name FROM categories WHERE active = 1 ORDER BY id")]
     if current_category and current_category not in categories:
@@ -94,12 +94,11 @@ def _validate_listing_form(db, form, with_duration, current_category=None):
     v.choice("category", "Category", categories)
     v.string("title", "Title", *LIMITS["title"])
     check_not_prohibited(v, "title")
-    v.string("description", "Description", *LIMITS["description"], required=False, multiline=True)
+    v.string("description", "Description", *LIMITS["description"], multiline=True)  # FR-09
     v.choice("condition", "Condition", CONDITIONS)
     v.integer("price", "Price", *LIMITS["price"])
-    if with_duration:
-        v.choice("duration", "Listing duration", DURATIONS)
-    _validate_spots(v, _parse_json_field(form.get("spots"), "spots", "meetup spots"))
+    v.clean["negotiable"] = str(form.get("negotiable", "")).lower() in ("1", "true", "on", "yes")  # FR-35
+    _validate_spots(v, _parse_json_field(form.get("spots"), "spots", "pickup locations"))
     return v
 
 
@@ -160,13 +159,27 @@ def browse():
     if args.get("available") in ("1", "true"):
         where.append("l.status = 'active'")
 
-    for bound, op in (("min_price", ">="), ("max_price", "<=")):
+    condition = args.get("condition", "").strip()
+    if condition:
+        if condition not in CONDITIONS:
+            raise ApiError(400, "Unknown condition.")
+        where.append("l.condition = :condition")
+        params["condition"] = condition
+
+    spot = " ".join(args.get("spot", "").split())[:LIMITS["spot"][1]]
+    if spot:  # pickup location (FR-36)
+        where.append("EXISTS (SELECT 1 FROM json_each(l.spots) WHERE lower(json_each.value) = lower(:spot))")
+        params["spot"] = spot
+
+    for bound, op in (("min_price", ">="), ("max_price", "<=")):  # inclusive range (FR-14)
         raw = args.get(bound, "").strip()
         if raw:
             if not raw.isdigit():
                 raise ApiError(400, "Price filters must be whole numbers.")
             where.append(f"l.price {op} :{bound}")
             params[bound] = int(raw)
+    if "min_price" in params and "max_price" in params and params["min_price"] > params["max_price"]:
+        raise ApiError(400, "The minimum price can't be higher than the maximum price.")
 
     sort = SORTS.get(args.get("sort", "newest"), SORTS["newest"])
     try:
@@ -213,7 +226,7 @@ def detail(listing_id):
 @login_required
 def create():
     db = get_db()
-    v = _validate_listing_form(db, request.form, with_duration=True)
+    v = _validate_listing_form(db, request.form)
     files = _uploaded_files()
     if not files:
         v.error("images", "Please add at least one photo.")
@@ -225,14 +238,14 @@ def create():
 
     urls = save_images(files)
     try:
-        now = utcnow()
+        now, days = utcnow(), current_app.config["LISTING_DAYS"]
         cur = db.execute(
-            """INSERT INTO listings (seller_id, title, description, price, category, condition, icon, spots,
+            """INSERT INTO listings (seller_id, title, description, price, negotiable, category, condition, icon, spots,
                                      duration_days, created_at, updated_at, expires_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (g.user["id"], clean["title"], clean.get("description", ""), clean["price"], clean["category"],
-             clean["condition"], _category_icon(db, clean["category"]), json.dumps(clean["spots"]),
-             clean["duration"], iso(now), iso(now), iso(now + timedelta(days=clean["duration"]))),
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (g.user["id"], clean["title"], clean["description"], clean["price"], clean["negotiable"],
+             clean["category"], clean["condition"], _category_icon(db, clean["category"]), json.dumps(clean["spots"]),
+             days, iso(now), iso(now), iso(now + timedelta(days=days))),
         )
         listing_id = cur.lastrowid
         db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
@@ -253,7 +266,7 @@ def create():
 def update(listing_id):
     db = get_db()
     row = _load(db, listing_id, owner=True)
-    v = _validate_listing_form(db, request.form, with_duration=False, current_category=row["category"])
+    v = _validate_listing_form(db, request.form, current_category=row["category"])
     keep_raw = _parse_json_field(request.form.get("keep_images"), "images", "photo list")
     existing = {img["id"]: img["url"] for img in listing_images(db, listing_id)}
     keep = []
@@ -279,10 +292,11 @@ def update(listing_id):
     removed_urls = [url for image_id, url in existing.items() if image_id not in keep]
     try:
         db.execute(
-            """UPDATE listings SET title = ?, description = ?, price = ?, category = ?, condition = ?, icon = ?,
-                                   spots = ?, updated_at = ? WHERE id = ?""",
-            (clean["title"], clean.get("description", ""), clean["price"], clean["category"], clean["condition"],
-             _category_icon(db, clean["category"]), json.dumps(clean["spots"]), now_iso(), listing_id))
+            """UPDATE listings SET title = ?, description = ?, price = ?, negotiable = ?, category = ?, condition = ?,
+                                   icon = ?, spots = ?, updated_at = ? WHERE id = ?""",
+            (clean["title"], clean["description"], clean["price"], clean["negotiable"], clean["category"],
+             clean["condition"], _category_icon(db, clean["category"]), json.dumps(clean["spots"]), now_iso(),
+             listing_id))
         db.execute("DELETE FROM listing_images WHERE listing_id = ?", (listing_id,))
         ordered = [existing[i] for i in keep] + new_urls
         db.executemany("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,?)",
@@ -319,7 +333,7 @@ def _change_state(listing_id, new):
     expires_at, reminder = row["expires_at"], row["expiry_reminder_at"]
     if new == "active" and expires_at <= iso(now):
         # It passed its expiry date while reserved. Releasing it puts it back on sale, so it gets a new term.
-        expires_at, reminder = iso(now + timedelta(days=row["duration_days"])), None
+        expires_at, reminder = iso(now + timedelta(days=current_app.config["LISTING_DAYS"])), None
     # The state is checked again in the UPDATE, so two simultaneous changes can't both win.
     changed = db.execute(
         "UPDATE listings SET status = ?, sold_at = ?, expires_at = ?, expiry_reminder_at = ?, updated_at = ? "
@@ -352,21 +366,18 @@ def mark_sold(listing_id):
 @bp.post("/<int:listing_id>/renew")
 @login_required
 def renew(listing_id):
-    """Put an expired listing back on the market for a new duration."""
+    """Keep a listing on the market for 30 more days from now, before or after it expires (FR-38, UR-21)."""
     db = get_db()
     row = _load(db, listing_id, owner=True)
     if row["state"] == "sold":
         raise ApiError(400, "Sold is final. Create a new listing if you want to sell the item again.")
-    if row["state"] != "expired":
-        raise ApiError(400, "This listing hasn't expired.")
-    v = Validator(json_body())
-    v.choice("duration", "Listing duration", DURATIONS)
-    clean = v.check()
-    now = utcnow()
+    if row["state"] == "reserved":
+        raise ApiError(400, "A reserved listing doesn't expire. Release it first if the buyer withdrew.")
+    now, days = utcnow(), current_app.config["LISTING_DAYS"]
     db.execute(
         """UPDATE listings SET duration_days = ?, expires_at = ?, expiry_reminder_at = NULL, updated_at = ?
            WHERE id = ? AND status = 'active'""",
-        (clean["duration"], iso(now + timedelta(days=clean["duration"])), iso(now), listing_id))
+        (days, iso(now + timedelta(days=days)), iso(now), listing_id))
     db.commit()
     return jsonify({"listing": _detail_json(db, fetch_listing(db, listing_id, g.user["id"], now_iso()))})
 

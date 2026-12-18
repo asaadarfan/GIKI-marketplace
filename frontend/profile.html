@@ -38,7 +38,7 @@
   <div class="ptabs" role="tablist">
     <button class="ptab on" data-tab="listings" role="tab" id="tab-listings">My Listings</button>
     <button class="ptab" data-tab="saved" role="tab" id="tab-saved">Saved Items</button>
-    <button class="ptab" data-tab="reviews" role="tab" id="tab-reviews">Reviews</button>
+    <button class="ptab" data-tab="ratings" role="tab" id="tab-ratings">Ratings</button>
   </div>
   <div class="ptp on" id="p-listings">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.9rem;gap:.6rem;flex-wrap:wrap;">
@@ -54,12 +54,13 @@
     <div class="grid" id="mygrid"><div class="loading"><span class="spin"></span></div></div>
   </div>
   <div class="ptp" id="p-saved">
+    <p style="font-size:.83rem;color:var(--tx3);margin-bottom:.9rem;" id="savedlbl"></p>
     <div class="grid" id="savedgrid"><div class="loading"><span class="spin"></span></div></div>
   </div>
-  <div class="ptp" id="p-reviews">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.9rem;gap:.6rem;flex-wrap:wrap;">
-      <p style="font-size:.83rem;color:var(--tx3);" id="revlbl">Reviews</p>
-      <button class="btn btn-pr btn-sm" id="revbtn">&#9998; Review a Seller</button>
+  <div class="ptp" id="p-ratings">
+    <div style="margin-bottom:.9rem;">
+      <p style="font-size:.83rem;color:var(--tx3);" id="revlbl">Ratings</p>
+      <p class="hint" style="margin-top:.2rem;">Only people who traded with this student can rate them: after a sale, from the chat about the listing.</p>
     </div>
     <div id="revlist"><div class="loading"><span class="spin"></span></div></div>
   </div>

@@ -140,15 +140,26 @@ def is_staff():
 
 # ---------------------------------------------------------- login throttle
 
+def locked_error(seconds_left):
+    minutes = max(1, int(seconds_left + 59) // 60)
+    return ApiError(429, f"Too many failed sign-in attempts. Password sign-in is locked for {minutes} more "
+                         f"minute{'s' if minutes != 1 else ''}. You can also reset your password.",
+                    extra={"locked": True})
+
+
 class LoginThrottle:
-    """In-memory sliding-window limiter on failed logins per (ip, email)."""
+    """Failed sign-ins for emails that have no account, kept in memory.
+
+    Accounts are locked in the database (FR-05). Unknown emails get the same treatment here, so
+    the lock message doesn't tell an attacker which emails have accounts.
+    """
 
     def __init__(self):
         self._lock = threading.Lock()
         self._failures = {}
 
     def _key(self, email):
-        return (request.remote_addr or "?", (email or "").lower())
+        return (email or "").lower()
 
     def _recent(self, key, window):
         cutoff = time.monotonic() - window
@@ -161,17 +172,19 @@ class LoginThrottle:
 
     def check(self, email):
         cfg = current_app.config
+        window = cfg["LOGIN_LOCK_MINUTES"] * 60
         with self._lock:
-            stamps = self._recent(self._key(email), cfg["LOGIN_WINDOW_SECONDS"])
+            stamps = self._recent(self._key(email), window)
             if len(stamps) >= cfg["LOGIN_MAX_FAILURES"]:
-                wait = int(stamps[0] + cfg["LOGIN_WINDOW_SECONDS"] - time.monotonic()) + 1
-                minutes = max(1, (wait + 59) // 60)
-                raise ApiError(429, f"Too many failed sign-in attempts. Try again in {minutes} minute"
-                                    f"{'s' if minutes != 1 else ''}.")
+                raise locked_error(stamps[-1] + window - time.monotonic())
 
     def fail(self, email):
         """Count a failure. Returns True if it is the one that locks sign-in."""
         with self._lock:
+            if len(self._failures) > 10_000:  # forget stale entries rather than grow without limit
+                window = current_app.config["LOGIN_LOCK_MINUTES"] * 60
+                for key in list(self._failures):
+                    self._recent(key, window)
             stamps = self._failures.setdefault(self._key(email), [])
             stamps.append(time.monotonic())
             return len(stamps) == current_app.config["LOGIN_MAX_FAILURES"]

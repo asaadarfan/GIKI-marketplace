@@ -22,6 +22,10 @@ def now_iso():
     return iso(utcnow())
 
 
+def parse_iso(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def iso_in(**delta):
     return iso(utcnow() + timedelta(**delta))
 

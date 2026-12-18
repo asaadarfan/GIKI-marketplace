@@ -1,6 +1,9 @@
 import os
 
-from conftest import AJWA, ASAAD, HAMZA, USMAN, listing_form, png_bytes, sql, with_images
+from datetime import timedelta
+
+from backend.utils import iso, parse_iso, utcnow
+from conftest import STUDENT2, ASAAD, HAMZA, USMAN, listing_form, png_bytes, sql, with_images
 
 
 def test_browse_requires_login(client):
@@ -48,7 +51,7 @@ def test_search_wildcards_are_literal(login_as):
 
 
 def test_detail_and_unique_views(login_as):
-    asaad, ajwa, usman = login_as(ASAAD), login_as(AJWA), login_as(USMAN)
+    asaad, ajwa, usman = login_as(ASAAD), login_as(STUDENT2), login_as(USMAN)
     base = usman.get("/api/listings/1").get_json()["listing"]
     assert base["is_owner"] and base["views"] == 34
     v1 = asaad.get("/api/listings/1").get_json()["listing"]["views"]
@@ -87,9 +90,12 @@ def test_create_listing_with_photos(login_as, app):
 def test_create_listing_validation(login_as):
     c = login_as(ASAAD)
     r = c.post("/api/listings", data=listing_form(category="Cars", title="ab", price="-5", condition="Meh",
-                                                  spots='["Cafe","TUC","Lab Block","Hostel C"]', duration="3"))
+                                                  spots='["Cafe","TUC","Lab Block","Hostel C"]', description=""))
     assert r.status_code == 400
-    assert {"category", "title", "price", "condition", "spots", "duration", "images"} <= set(r.get_json()["fields"])
+    assert {"category", "title", "description", "price", "condition", "spots", "images"} <= set(r.get_json()["fields"])
+    for fmt in ("GIF", "WEBP", "BMP"):  # JPEG and PNG only (FR-10)
+        r = c.post("/api/listings", data=with_images(listing_form(), png_bytes(fmt=fmt)))
+        assert r.status_code == 400 and "JPEG or PNG" in r.get_json()["fields"]["images"], fmt
     r = c.post("/api/listings", data=with_images(listing_form(spots="[]"), png_bytes()))
     assert r.status_code == 400 and "spots" in r.get_json()["fields"]
     r = c.post("/api/listings", data=with_images(listing_form(price="12.5"), png_bytes()))
@@ -123,24 +129,31 @@ def test_edit_listing_photos_and_permissions(login_as, app):
     r = c.put(f"/api/listings/{l['id']}", data=dict(listing_form(), keep_images="[1]"))
     assert r.status_code == 400
     # other users can't edit
-    other = login_as(AJWA)
+    other = login_as(STUDENT2)
     r = other.put(f"/api/listings/{l['id']}", data=dict(listing_form(), keep_images=f'[{second["id"]}]'))
     assert r.status_code == 403
+
+
+def _days_left(listing):
+    return round((parse_iso(listing["expires_at"]) - utcnow()).total_seconds() / 86400)
 
 
 def test_renew_expired_and_delete(login_as, app):
     c = login_as(ASAAD)
     l = c.post("/api/listings", data=with_images(listing_form(), png_bytes())).get_json()["listing"]
     lid = l["id"]
-    assert c.post(f"/api/listings/{lid}/renew", {"duration": 7}).status_code == 400  # still live
+    assert l["negotiable"] is False and _days_left(l) == 30
+    # a live listing can be renewed before it expires: another 30 days from today (FR-38)
+    sql(app, "UPDATE listings SET expires_at = ? WHERE id = ?", (iso(utcnow() + timedelta(days=2)), lid))
+    assert _days_left(c.post(f"/api/listings/{lid}/renew").get_json()["listing"]) == 30
     sql(app, "UPDATE listings SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?", (lid,))
     assert c.get(f"/api/listings/{lid}").get_json()["listing"]["state"] == "expired"
     assert lid not in [x["id"] for x in c.get("/api/listings?per_page=60").get_json()["listings"]]
-    other = login_as(AJWA)
+    other = login_as(STUDENT2)
     assert other.get(f"/api/listings/{lid}").get_json()["listing"]["state"] == "expired"
-    assert other.post(f"/api/listings/{lid}/renew", {"duration": 7}).status_code == 403
-    assert c.post(f"/api/listings/{lid}/renew", {"duration": 5}).status_code == 400
-    assert c.post(f"/api/listings/{lid}/renew", {"duration": 30}).get_json()["listing"]["state"] == "active"
+    assert other.post(f"/api/listings/{lid}/renew").status_code == 403
+    renewed = c.post(f"/api/listings/{lid}/renew").get_json()["listing"]
+    assert renewed["state"] == "active" and _days_left(renewed) == 30
     # delete removes the row and the photo file
     path = os.path.join(app.config["UPLOAD_DIR"], os.path.basename(l["images"][0]["url"]))
     assert os.path.exists(path)
@@ -163,7 +176,7 @@ def test_save_and_unsave(login_as):
     assert usman.post("/api/listings/1/save").status_code == 400  # own listing
     # saved lists are per user
     c.post("/api/listings/4/save")
-    assert login_as(AJWA).get("/api/me/saved").get_json()["listings"] == []
+    assert login_as(STUDENT2).get("/api/me/saved").get_json()["listings"] == []
 
 
 def test_report_listing(login_as):
@@ -173,7 +186,7 @@ def test_report_listing(login_as):
     assert c.post("/api/listings/2/report", {"reason": "Scam / Fake listing"}).status_code == 409
     assert c.get("/api/listings/2").get_json()["listing"]["has_reported"] is True
     assert c.post("/api/listings/2/report", {"reason": "Because"}).status_code in (400, 409)
-    assert login_as(AJWA).post("/api/listings/2/report", {"reason": "Nope"}).status_code == 400
+    assert login_as(STUDENT2).post("/api/listings/2/report", {"reason": "Nope"}).status_code == 400
     assert login_as(HAMZA).post("/api/listings/5/report", {"reason": "Already sold"}).status_code == 400  # own
 
 

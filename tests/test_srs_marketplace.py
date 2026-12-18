@@ -3,11 +3,11 @@ import json
 from datetime import timedelta
 
 import pytest
-from conftest import ADMIN, AJWA, ALI, ASAAD, HAMZA, USMAN, listing_form, png_bytes, sql, with_images
+from conftest import ADMIN, STUDENT2, ALI, ASAAD, HAMZA, USMAN, listing_form, png_bytes, sql, with_images
 
 from backend.utils import iso, pk_date, utcnow
 
-YOUSAF = "yousaf.rehman@giki.edu.pk"   # the demo moderator
+MODERATOR = "moderator.one@giki.edu.pk"   # a test moderator (conftest)
 PAST = "2020-01-01T00:00:00Z"
 
 
@@ -31,13 +31,13 @@ def test_availability_transitions(login_as):
     assert usman.post("/api/listings/1/reserve").status_code == 400
     # still listed, and people can still ask about it
     assert "reserved" in [l["state"] for l in asaad.get("/api/listings?per_page=60").get_json()["listings"]]
-    assert login_as(AJWA).post("/api/conversations", {"listing_id": 1}).status_code == 201
+    assert login_as(STUDENT2).post("/api/conversations", {"listing_id": 1}).status_code == 201
     assert usman.post("/api/listings/1/release").get_json()["listing"]["state"] == "active"
     usman.post("/api/listings/1/reserve")
     assert usman.post("/api/listings/1/sold").get_json()["listing"]["state"] == "sold"
     # sold is final
     for action in ("reserve", "release", "sold", "renew"):
-        assert usman.post(f"/api/listings/1/{action}", {"duration": 7}).status_code == 400, action
+        assert usman.post(f"/api/listings/1/{action}").status_code == 400, action
     assert state_of(usman, 1) == "sold"
 
 
@@ -46,7 +46,7 @@ def test_expired_listing_must_be_renewed_first(login_as, app):
     sql(app, "UPDATE listings SET expires_at = ? WHERE id = 1", (PAST,))
     for action in ("reserve", "sold", "release"):
         assert usman.post(f"/api/listings/1/{action}").status_code == 400, action
-    assert usman.post("/api/listings/1/renew", {"duration": 7}).status_code == 200
+    assert usman.post("/api/listings/1/renew").status_code == 200
     # a reserved listing doesn't expire, and releasing an overdue one gives it a new term
     usman.post("/api/listings/1/reserve")
     sql(app, "UPDATE listings SET expires_at = ? WHERE id = 1", (PAST,))
@@ -69,7 +69,7 @@ def _days(n):
 
 
 def test_clear_out_sale(login_as, app):
-    asaad, ajwa = login_as(ASAAD), login_as(AJWA)
+    asaad, ajwa = login_as(ASAAD), login_as(STUDENT2)
 
     def catalogue():
         return [s["tag"] for s in ajwa.get("/api/clear-outs").get_json()["sales"]]
@@ -107,7 +107,7 @@ def test_clear_out_sale(login_as, app):
 
 
 def test_clear_out_disappears_once_everything_is_sold(login_as):
-    c = login_as("ahmed.butt@giki.edu.pk")
+    c = login_as("ahmed.butt@demo.invalid")
     assert len(c.get("/api/clear-outs").get_json()["sales"]) == 1
     c.post("/api/listings/11/sold")
     assert c.get("/api/clear-outs").get_json()["sales"] == []
@@ -121,7 +121,7 @@ def test_clear_out_ends_with_its_pickup_period(login_as, app):
 # ------------------------------------------------------------ FR-46
 
 def test_wanted_posts(login_as):
-    asaad, ajwa, hamza = login_as(ASAAD), login_as(AJWA), login_as(HAMZA)
+    asaad, ajwa, hamza = login_as(ASAAD), login_as(STUDENT2), login_as(HAMZA)
     r = asaad.post("/api/wanted", {"title": "Drawing board", "max_price": 1500})
     assert r.status_code == 201
     wid = r.get_json()["post"]["id"]
@@ -153,7 +153,7 @@ def test_wanted_posts(login_as):
 
 
 def test_moderator_can_close_a_wanted_post(login_as, app):
-    moderator = login_as(YOUSAF)
+    moderator = login_as(MODERATOR)
     pid = moderator.get("/api/wanted").get_json()["posts"][0]["id"]
     assert moderator.post(f"/api/wanted/{pid}/close").status_code == 200
     assert sql(app, "SELECT target_id FROM audit_events WHERE action = 'wanted.close'") == [(pid,)]
@@ -188,7 +188,7 @@ def test_meta_carries_safety_content(client):
 def test_priority_reports_come_first(login_as):
     login_as(ASAAD).post("/api/listings/2/report", {"reason": "Unsafe item"})
     login_as(ASAAD).post("/api/listings/3/report", {"reason": "Already sold"})
-    login_as(AJWA).post("/api/listings/4/report", {"reason": "Prohibited item"})
+    login_as(STUDENT2).post("/api/listings/4/report", {"reason": "Prohibited item"})
     reports = login_as(ADMIN).get("/api/admin/reports").get_json()["reports"]
     assert [r["priority"] for r in reports] == [True, True, False, False]
     assert reports[0]["reference"].startswith("R-000")
@@ -197,7 +197,7 @@ def test_priority_reports_come_first(login_as):
 # ------------------------------------------------------------ FR-25, FR-26, FR-41, FR-42, BR-07, BR-10
 
 def test_moderator_permissions(login_as):
-    m = login_as(YOUSAF)
+    m = login_as(MODERATOR)
     for path in ("stats", "reports", "listings"):
         assert m.get(f"/api/admin/{path}").status_code == 200, path
     for path in ("users", "audit", "categories", "deletion-requests"):
@@ -210,7 +210,7 @@ def test_moderator_permissions(login_as):
 
 
 def test_decision_needs_a_reason_and_happens_once(login_as, app):
-    m = login_as(YOUSAF)
+    m = login_as(MODERATOR)
     rid = m.get("/api/admin/reports").get_json()["reports"][0]["id"]
     assert m.post(f"/api/admin/reports/{rid}", {"action": "uphold"}).status_code == 400
     assert m.post(f"/api/admin/reports/{rid}", {"action": "resolve", "note": "okay"}).status_code == 400
@@ -221,7 +221,7 @@ def test_decision_needs_a_reason_and_happens_once(login_as, app):
 
 
 def test_nobody_moderates_their_own_listing_or_account(login_as, app):
-    m, ajwa, admin = login_as(YOUSAF), login_as(AJWA), login_as(ADMIN)
+    m, ajwa, admin = login_as(MODERATOR), login_as(STUDENT2), login_as(ADMIN)
     uid = m.get("/api/auth/me").get_json()["user"]["id"]
     reason = ajwa.get("/api/meta").get_json()["user_report_reasons"][0]
     lid = create(m)
@@ -243,17 +243,17 @@ def test_nobody_moderates_their_own_listing_or_account(login_as, app):
 def test_user_reports(login_as):
     asaad = login_as(ASAAD)
     reason = asaad.get("/api/meta").get_json()["user_report_reasons"][0]
-    r = asaad.post("/api/users/7/report", {"reason": reason, "details": "Rude"})
+    r = asaad.post("/api/users/4/report", {"reason": reason, "details": "Rude"})
     assert r.status_code == 201 and r.get_json()["reference"].startswith("R-")
-    assert asaad.post("/api/users/7/report", {"reason": reason}).status_code == 409
+    assert asaad.post("/api/users/4/report", {"reason": reason}).status_code == 409
     assert asaad.post("/api/users/2/report", {"reason": reason}).status_code == 400
-    assert asaad.get("/api/users/7").get_json()["user"]["has_reported"] is True
+    assert asaad.get("/api/users/4").get_json()["user"]["has_reported"] is True
 
 
 def test_moderator_suspends_repeat_offenders_only(login_as, app):
-    m = login_as(YOUSAF)
-    for i, reporter in enumerate((ASAAD, AJWA, HAMZA)):
-        assert m.post("/api/admin/users/7/suspend").status_code == 403
+    m = login_as(MODERATOR)
+    for i, reporter in enumerate((ASAAD, STUDENT2, HAMZA)):
+        assert m.post("/api/admin/users/4/suspend").status_code == 403
         login_as(reporter).post("/api/listings/2/report", {"reason": "Unsafe item"})
         rid = m.get("/api/admin/reports").get_json()["reports"][0]["id"]
         r = m.post(f"/api/admin/reports/{rid}", {"action": "uphold", "note": "Confirmed"}).get_json()
@@ -262,18 +262,18 @@ def test_moderator_suspends_repeat_offenders_only(login_as, app):
     # reports upheld more than 180 days ago don't count
     recent = sql(app, "SELECT resolved_at FROM reports WHERE id = ?", (rid,))[0][0]
     sql(app, "UPDATE reports SET resolved_at = ? WHERE id = ?", (PAST, rid))
-    assert m.post("/api/admin/users/7/suspend").status_code == 403
+    assert m.post("/api/admin/users/4/suspend").status_code == 403
     sql(app, "UPDATE reports SET resolved_at = ? WHERE id = ?", (recent, rid))
     ali = login_as(ALI)
-    assert m.post("/api/admin/users/7/suspend").status_code == 200
+    assert m.post("/api/admin/users/4/suspend").status_code == 200
     assert ali.get("/api/auth/me").status_code == 401
-    assert m.post("/api/admin/users/7/suspend").status_code == 400
+    assert m.post("/api/admin/users/4/suspend").status_code == 400
     rows = sql(app, "SELECT outcome FROM audit_events WHERE action = 'user.suspend' ORDER BY id")
     assert rows == [("refused",)] * 4 + [("success",)]
 
 
 def test_report_survives_listing_deletion(login_as):
-    login_as("mustafa.qureshi@giki.edu.pk").delete("/api/listings/8")
+    login_as("mustafa.qureshi@demo.invalid").delete("/api/listings/8")
     report = login_as(ADMIN).get("/api/admin/reports").get_json()["reports"][0]
     assert report["listing"] == {"id": None, "title": "Basketball Official Size", "status": "deleted"}
     assert report["subject"]["name"] == "Mustafa Qureshi"

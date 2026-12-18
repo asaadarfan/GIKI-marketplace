@@ -119,7 +119,7 @@ What each setting does:
 |---|---|
 | `DOMAIN` | Your domain. Leave it empty if you have none, and then also set `GIKI_COOKIE_SECURE=false`. |
 | `GIKI_COOKIE_SECURE=true` | Sign-in cookies are sent over HTTPS only. |
-| `GIKI_DEV_MODE=false` | Sign-up codes and password-reset links are no longer shown on screen. **Set up email too (next section), otherwise new students can't finish signing up.** |
+| `GIKI_DEV_MODE=false` | Sign-up and password-reset codes are no longer shown on screen. **Set up email too (next section), otherwise new students can't finish signing up.** |
 | `GIKI_SEED_DEMO=false` | Starts with an empty marketplace containing only the admin account. Use `true` if you want the demo accounts and listings, for example for a class demo. Note that the demo users' passwords are public in the README. |
 | `GIKI_ADMIN_PASSWORD` | The admin's password on the **first** start. After that, change it in Account Settings. Keep the single quotes. |
 
@@ -255,19 +255,19 @@ The pipeline deploys only once a sign-in is set: either the two secrets from 7A 
 
 ### After an update that upgrades the database
 
-The app upgrades its database by itself when the new version starts, and first saves a copy of the old one. The log says `Upgrading the database to version 2`.
+The app upgrades its database by itself when the new version starts, and first saves a copy of the old one. The log says `Upgrading the database to version 3` (copy saved as `giki_marketplace.db.before-v3`). If you deployed version 2 earlier, a `before-v2` copy may still be there too.
 
 - **Once everything works, delete the copy**, because it contains personal data:
 
   ```bash
-  docker compose exec app rm /data/giki_marketplace.db.before-v2
+  docker compose exec app rm -f /data/giki_marketplace.db.before-v2 /data/giki_marketplace.db.before-v3
   ```
 
 - **To go back to the old version**, deploy the old commit (see "Roll back" above), then restore the copy. Everything that happened since the upgrade is lost:
 
   ```bash
   docker compose stop app
-  docker compose run --rm --no-deps app sh -c 'cd /data && rm -f giki_marketplace.db-wal giki_marketplace.db-shm && mv giki_marketplace.db.before-v2 giki_marketplace.db'
+  docker compose run --rm --no-deps app sh -c 'cd /data && rm -f giki_marketplace.db-wal giki_marketplace.db-shm && mv giki_marketplace.db.before-v3 giki_marketplace.db'
   docker compose start app
   ```
 

@@ -36,7 +36,7 @@
           <input type="text" class="fc" id="ititl" maxlength="80" placeholder="e.g. Calculus 8th Edition">
           <div class="hint"><span id="tcc">0</span>/80 characters</div>
           <div class="ferr" id="etitl"></div></div>
-        <div class="fg"><label class="lbl" for="idesc">Description</label>
+        <div class="fg"><label class="lbl" for="idesc">Description <span class="req">*</span></label>
           <textarea class="fc" id="idesc" rows="3" maxlength="2000" placeholder="Describe condition, defects, reason for selling&hellip;"></textarea>
           <div class="warn" id="desc-warn"><span aria-hidden="true">&#9888;</span><span>Don't write your hostel room number or phone number here. Everyone signed in can read it.</span></div>
           <div class="ferr" id="edesc"></div></div>
@@ -50,15 +50,17 @@
       <div id="pan2" class="card" style="display:none;padding:1.35rem;">
         <h3 style="font-family:'Playfair Display',serif;font-size:1rem;font-weight:700;margin-bottom:1rem;">Step 2 &mdash; Photos &amp; Price</h3>
         <div class="fg"><label class="lbl">Photos <span class="req">*</span></label>
-          <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
+          <input type="file" id="fileInput" accept="image/jpeg,image/png" multiple style="display:none">
           <div class="upz" id="upz" role="button" tabindex="0"><div class="ui">&#128247;</div>
-            <p>Tap to upload &mdash; any photo from your device (up to 5)</p></div>
+            <p>Tap to upload &mdash; JPEG or PNG photos (up to 5)</p></div>
           <div class="thmb-g" id="thumbs"></div>
           <div class="hint">The first photo is the cover. Remove a photo with &#10005;.</div>
           <div class="ferr" id="ephoto"></div></div>
         <div class="fg"><label class="lbl" for="ipric">Asking Price (Rs.) <span class="req">*</span></label>
           <input type="number" class="fc" id="ipric" placeholder="e.g. 800" min="1" max="10000000" step="1" inputmode="numeric">
-          <div class="ferr" id="epric"></div></div>
+          <div class="ferr" id="epric"></div>
+          <label class="chk" style="display:flex;align-items:center;gap:.45rem;margin-top:.55rem;font-size:.82rem;cursor:pointer;">
+            <input type="checkbox" id="ineg"> Price is negotiable &mdash; buyers may make an offer</label></div>
         <div style="display:flex;justify-content:space-between;">
           <button class="btn btn-gh" data-step="1">&larr; Back</button>
           <button class="btn btn-pr" data-step="3">Next: Meetup &amp; Publish &rarr;</button></div>
@@ -75,9 +77,7 @@
           </div>
           <div class="warn" id="spot-warn"><span aria-hidden="true">&#9888;</span><span>Choose a public place. Never give your hostel room number or phone number as a meeting spot.</span></div>
           <div class="ferr" id="espot"></div></div>
-        <div class="fg" id="durwrap"><label class="lbl" for="idur">Listing Duration</label>
-          <select class="fc" id="idur"></select>
-          <div class="ferr" id="edur"></div></div>
+        <p class="hint" id="durwrap" style="margin-bottom:1rem;">&#128197; Your listing stays up for <b id="durdays">30</b> days. You can renew it from My Listings, before or after it expires.</p>
         <div id="summ" style="background:var(--sf2);border-radius:var(--rmd);padding:.82rem;margin-bottom:1rem;">
           <p style="font-size:.81rem;font-weight:600;margin-bottom:.4rem;">Listing Summary</p>
           <div id="sumcon" style="font-size:.79rem;color:var(--tx2);line-height:1.8;"></div></div>
@@ -96,7 +96,7 @@
           <div class="cp" id="ppric" style="color:var(--tx3);">Rs. &mdash;</div></div>
       </div>
       <div style="margin-top:.58rem;padding:.62rem;background:var(--sf2);border-radius:var(--rsm);font-size:.73rem;color:var(--tx2);line-height:1.7;">
-        &#10003; Visible to all verified GIKI students<br>&#128197; You get one reminder 3 days before it expires<br>&#128274; Your email is only shown to people you chat with<br>&#128276; Unread messages show on the Messages tab</div>
+        &#10003; Visible to all verified GIKI students<br>&#128197; Up for 30 days, with a reminder 3 days before it expires<br>&#128274; Your email is never shown to other students<br>&#128276; Unread messages show on the Messages tab</div>
     </div>
   </div>
 </div>

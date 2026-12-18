@@ -9,6 +9,7 @@ from ..auth import is_online, login_required
 from ..config import LIMITS
 from ..db import get_db
 from ..queries import fetch_listing
+from .ratings import rating_status
 from ..utils import ApiError, Validator, iso, json_body, now_iso, parse_client_datetime, utcnow
 from ..utils import initials as make_initials
 
@@ -60,7 +61,6 @@ def _conversation_json(row):
             "id": row["other_id"],
             "name": row["other_name"],
             "initials": make_initials(row["other_name"]),
-            "email": row["other_email"],
             "dept": row["other_dept"],
             "year": row["other_year"],
             "active": row["other_status"] == "active",
@@ -212,7 +212,9 @@ def get_conversation(conversation_id):
         db.execute(f"UPDATE conversations SET {column} = MAX({column}, ?) WHERE id = ?", (last, conversation_id))
         db.commit()
         row = _get_conversation(db, conversation_id)
-    return jsonify({"conversation": _conversation_json(row), "messages": _messages_json(db, conversation_id)})
+    conversation = _conversation_json(row)
+    conversation["rating"] = rating_status(db, row)  # FR-45
+    return jsonify({"conversation": conversation, "messages": _messages_json(db, conversation_id)})
 
 
 @bp.post("/conversations/<int:conversation_id>/messages")

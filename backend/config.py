@@ -30,7 +30,7 @@ class Config:
     TRUST_PROXY = _env_bool("GIKI_TRUST_PROXY", False)
 
     # What an empty database is filled with on first start:
-    #   true  -> the demo accounts, listings, chats and reviews (passwords are public in the
+    #   true  -> the demo accounts, listings, chats and ratings (passwords are public in the
     #            README) plus the "Test Accounts" buttons on the sign-in page.
     #   false -> an empty marketplace with just the admin account below.
     SEED_DEMO = _env_bool("GIKI_SEED_DEMO", True)
@@ -65,10 +65,12 @@ class Config:
     SESSION_COOKIE_NAME = "giki_session"
     SESSION_HOURS = 24            # "Remember me" unchecked
     REMEMBER_DAYS = 30            # "Remember me" checked
-    RESET_TOKEN_MINUTES = 60
+    RESET_CODE_MINUTES = 15       # password-reset code lifetime (FR-07)
 
-    LOGIN_MAX_FAILURES = 10       # per email + IP ...
-    LOGIN_WINDOW_SECONDS = 15 * 60  # ... within this window
+    LOGIN_MAX_FAILURES = 5        # consecutive failed sign-ins that lock an account ... (FR-05)
+    LOGIN_LOCK_MINUTES = 15       # ... for this long
+
+    LISTING_DAYS = 30             # a listing expires this long after publication or renewal (BR-05)
 
     MAX_IMAGES = 5
     MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -98,8 +100,6 @@ SPOTS = ["Library Entrance", "Academic Block", "Cafe", "Hostel C", "TUC", "Hoste
 MEETING_POINTS = ["Library Entrance", "Academic Block", "Cafe", "TUC", "Sports Ground"]
 DEPARTMENTS = ["CS", "EE", "ME", "CE", "CHE", "MGS", "SE", "Math"]
 YEARS = [1, 2, 3, 4]
-DURATIONS = [7, 14, 30]
-SATISFACTION = ["Excellent", "Good", "Fair", "Poor", "Very Poor"]
 # The first two go to the top of the moderators' queue (SAF-03).
 PRIORITY_REASONS = ["Prohibited item", "Unsafe item"]
 REPORT_REASONS = PRIORITY_REASONS + ["Scam / Fake listing", "Inaccurate description", "Already sold",
@@ -126,12 +126,11 @@ LIMITS = {
     "bio": (0, 300),
     "password": (8, 128),
     "title": (3, 80),
-    "description": (0, 2000),
+    "description": (10, 2000),
     "price": (1, 10_000_000),
     "spot": (2, 40),
     "max_spots": 3,
     "message": (1, 2000),
-    "product": (2, 80),
     "comment": (0, 1000),
     "report_details": (0, 1000),
     "decision_note": (3, 300),

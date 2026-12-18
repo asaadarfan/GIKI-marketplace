@@ -2,7 +2,7 @@
 
 A campus buy-and-sell marketplace for GIKI students. Students sign up with their
 `@giki.edu.pk` email, post listings with photos, chat with sellers, set up meetups
-on campus, review sellers and report bad listings. Moderators handle reports, and
+on campus, rate each other after a sale and report bad listings. Moderators handle reports, and
 admins manage users, categories and account deletions.
 
 **Stack:** Python 3.10+ · Flask 3 · SQLite · Pillow · Waitress. The frontend is
@@ -48,17 +48,16 @@ The database and uploaded photos are kept in the `app_data` volume, so they surv
 
 | Email | Password | Notes |
 |---|---|---|
+| `asaad.arfan@giki.edu.pk` | `GIKI@2024` | The demo student. Has chats (one unread), a sold charger to rate, and ratings. |
 | `admin@giki.edu.pk` | `Admin@2024` | Administrator: can open the Admin page |
-| `asaad.arfan@giki.edu.pk` | `GIKI@2024` | Has chats, including an unread one |
-| `ajwa.aamir@giki.edu.pk` | `GIKI@2024` | Has a chat and has filed a report |
-| `yousaf.rehman@giki.edu.pk` | `GIKI@2024` | Moderator: can open the Moderation page (a normal user when `GIKI_ADMIN_PASSWORD` is set) |
-| `asfar.javed@giki.edu.pk` | `GIKI@2024` | Team account |
-| `usman.tariq@giki.edu.pk`, `ali.rehman@giki.edu.pk`, … | `GIKI@2024` | The 12 sellers of the 12 seeded listings |
 
-The login page has one-click demo buttons for Asaad, Ajwa, the moderator and the admin.
-They appear only when the server runs with demo data (`GIKI_SEED_DEMO=true`, the default).
-The moderator and admin buttons are hidden when `GIKI_ADMIN_PASSWORD` is set. Demo accounts
-never get email, because their addresses may belong to real people.
+The login page has one-click buttons for both. They appear only when the server runs with
+demo data (`GIKI_SEED_DEMO=true`, the default), and the admin button is hidden when
+`GIKI_ADMIN_PASSWORD` is set.
+
+The 12 sellers of the seeded listings use addresses at `demo.invalid`, a domain that can't
+exist, and nobody can sign in to them. So no real student's address is taken by demo data,
+and demo accounts never get email.
 
 The seeded listings expire 30 days after the database is created, just like real
 listings. Sellers can renew them, or you can run `--reset-db` to start over.
@@ -69,7 +68,7 @@ listings. Sellers can renew them, or you can run `--reset-db` to start over.
 |---|---|---|
 | `GIKI_DB_PATH` | `instance/giki_marketplace.db` | Location of the SQLite database file |
 | `GIKI_UPLOAD_DIR` | `instance/uploads` | Where uploaded photos are stored |
-| `GIKI_DEV_MODE` | `true` | Shows sign-up codes and password-reset links on screen, so the app can be tried without email. Set to `false` in production. |
+| `GIKI_DEV_MODE` | `true` | Shows sign-up and password-reset codes on screen, so the app can be tried without email. Set to `false` in production. |
 | `GIKI_SMTP_HOST` | *(empty)* | Mail server. While it is empty, emails are written to the app log instead of being sent. |
 | `GIKI_SMTP_PORT` | `587` | Mail server port |
 | `GIKI_SMTP_SECURITY` | `starttls` | `starttls`, `ssl` (usually port 465) or `none` |
@@ -94,14 +93,14 @@ The first-start settings take effect only when the database is empty.
 - The account is created only after the 6-digit code emailed to that address is entered. A code works once, for 15 minutes and 5 attempts; a new one can be requested after 60 seconds.
 - Passwords must be 8–128 characters and contain at least one letter and one digit.
 - Sign-in has "Remember me": a 30-day session when checked, otherwise 24 hours, ending when the browser closes.
-- After 10 failed sign-ins for the same email and IP, sign-in is blocked for 15 minutes.
-- Forgot password: you get a reset link that works once and lasts 60 minutes. Using it signs out every session for that account.
+- After 5 wrong passwords in a row, password sign-in to that account is locked for 15 minutes, even with the right password. The message says how long, and offers a password reset, which ends the lock. An email without an account gets the same answer.
+- Forgot password: we email a 6-digit code. It works once, for 15 minutes and 5 attempts, and only the newest code works. Using it signs out every session for that account.
 - Account Settings:
   - edit name, department, year, bio and phone number
   - choose whether other students can see the phone number (off by default)
   - change password (this signs out your other devices)
   - "Sign out other devices"
-  - request account deletion. You get a reference, and an admin completes the request within 30 days: profile, contact details, listings and photos are removed, and your messages and reviews stay as "Deleted user".
+  - request account deletion. You get a reference, and an admin completes the request within 30 days: profile, contact details, listings and photos are removed, your messages and the ratings you gave stay as "Deleted user", and the ratings you received are deleted.
 
 **Listings**
 - Browse with:
@@ -109,26 +108,27 @@ The first-start settings take effect only when the database is empty.
   - category pills
   - sort: newest, price low→high, price high→low
   - an "Available only" toggle
+  - condition, a price range (min–max, inclusive) and a pickup spot
   - "Load more" paging
 
   The filters are kept in the URL, so you can bookmark or share a search.
 - Create a listing in a 3-step wizard:
-  - up to 5 photos, compressed in the browser and checked again on the server
-  - category, condition, price, description
+  - up to 5 JPEG or PNG photos, compressed in the browser and checked again on the server
+  - category, condition, price and whether it's negotiable, and a description (required)
   - meetup spots, including custom ones
-  - how long it stays up: 7, 14 or 30 days
   - a live preview
 
   The wizard auto-saves a draft in the browser.
 - Edit a listing: keep, remove or add photos, and change any field.
 - A listing is available, reserved, sold or expired, and a moderator can hide it.
   - Available ↔ Reserved, and either one → Sold. Sold is final.
+  - A listing stays up for 30 days. Renewing gives another 30 days from that day: after it expires, or in its last week.
   - Expired listings are hidden from browsing until the owner renews them.
   - The seller gets one email 3 days before a listing expires.
 - Clear-out sales (`clear-outs.html`): group your own listings under one tag and pickup period.
 - Wanted posts (`wanted.html`): ask for an item, with an optional highest price. Anyone who has it can message you. An empty search suggests posting one.
 - Each listing shows its unique-viewer count, and the owner sees how many people have asked about it.
-- Save (♥) listings to a Saved tab.
+- Save (♥) listings to a Saved tab. Sold, expired and hidden ones stay there, marked as no longer available, until you remove them.
 - Report a listing or a user. You get a reference, and can't report the same one twice while your report is open.
 
 **Safety**
@@ -146,14 +146,13 @@ The first-start settings take effect only when the database is empty.
 - Either side can propose a meetup with a spot, date and time. The other side accepts or declines, and the proposer can withdraw. A new proposal replaces a pending one. Meetup changes appear in the chat as system messages.
 - Works on phones: the list and the open chat are separate screens, with a back button.
 
-**Reviews and profiles**
-- You can review a seller only after you have messaged them as a buyer. Each review has 1–5 stars, a satisfaction level and a comment.
-- You can leave one review per seller per product. Writing it again updates it.
+**Ratings and profiles**
+- Once a listing is sold, its buyer and seller can rate each other, 1–5 stars and an optional comment, from their chat. Both must have written in it. Each of them rates the sale once, and a rating can't be changed. An admin can delete an abusive one.
 - Your own profile has three tabs:
   - My Listings, filterable by state
   - Saved
-  - Reviews
-- Public profiles (`profile.html?id=N`) show a user's active listings and the reviews they've received.
+  - Ratings
+- Public profiles (`profile.html?id=N`) show a user's active listings and the ratings they've received, as a buyer or a seller.
 - The seller's star rating appears on listing cards and detail pages.
 
 **Moderation and administration (`admin.html`)**
@@ -163,6 +162,7 @@ Moderators and admins:
 - Reports about your own listing or account are not shown to you, and the server refuses a decision on them.
 - Hide a listing with a reason (the owner sees it), or restore it to the state it had.
 - Suspend an account with 3 upheld reports within 180 days.
+- The dashboard shows totals and this week's figures (new users, new listings, sales since Monday 00:00 Pakistan time).
 
 Admins only:
 - Users: search, suspend or reactivate, and set the role (user, moderator, admin). Admins can't change their own role or status.
@@ -186,9 +186,9 @@ backend/
   config.py               Settings, limits and vocabularies (categories, spots, …)
   schema.sql              Database schema
   db.py                   SQLite connection per request, init, upgrades + seeding
-  seed.py                 Demo users, listings, reviews, chats, a report, …
+  seed.py                 Demo users, listings, ratings, chats, a report, …
   auth.py                 Password hashing, sessions, login/staff/admin_required,
-                          sign-in throttling
+                          sign-in lock
   mailer.py               Outgoing email (outbox, SMTP, retries)
   jobs.py                 Background thread: sends email, expiry reminders, clean-up
   moderation.py           Repeat offenders, suspension, erasing an account
@@ -203,7 +203,7 @@ backend/
     clearouts.py          /api/clear-outs/*
     wanted.py             /api/wanted/*
     messages.py           /api/conversations/*, /api/meetups/*
-    reviews.py            /api/reviews/*
+    ratings.py            /api/ratings/*
     admin.py              /api/admin/*
 frontend/
   index.html  login.html  listing-detail.html  create-listing.html
@@ -213,7 +213,7 @@ frontend/
   css/styles.css          Shared styles (the original design, plus new components)
   css/login.css           Sign-in page styles
   js/common.js            The GIKI namespace: API client, escaping, nav, toasts,
-                          modals, listing cards, review and report dialogs
+                          modals, listing cards, rating and report dialogs
   js/listing-actions.js   Reserve / sold / renew / delete, shared by several pages
   js/pages/*.js           One script per page (info.js serves help and rules)
   images/                 Logo and seed listing photos
@@ -259,15 +259,20 @@ Cross-site forms can't set custom headers, so they are rejected.
 
 **Email.**
 - Routes put emails in the `outbox` table, in the same transaction as the change they belong to. A background thread sends them and retries failures, so a slow mail server never delays a request.
-- Without `GIKI_SMTP_HOST`, each email is written to the app log as `EMAIL NOT SENT …`. An admin with access to the server can read a sign-up code or reset link there.
+- Without `GIKI_SMTP_HOST`, each email is written to the app log as `EMAIL NOT SENT …`. An admin with access to the server can read a sign-up or reset code there.
 - The answer to "Forgot password" is the same whether or not the email has an account.
 
 **Database upgrades.** On start, a database from an older version is upgraded in one
-transaction. A copy of the old one is saved next to it as `giki_marketplace.db.before-v2`.
-Delete that copy once everything works, because it contains personal data.
+transaction. A copy of the old one is saved next to it as `giki_marketplace.db.before-v3`
+(`before-v2` from the previous upgrade). Delete those copies once everything works, because
+they contain personal data. Upgrading to version 3:
+- turns reviews into ratings (the newest one if someone reviewed the same sale twice)
+- moves the old demo people, except `asaad.arfan@giki.edu.pk` and the admin, to `@demo.invalid` addresses that can't sign in, so their real owners can sign up
+- ends open reset links (codes are used now), and sets every listing's term to 30 days, keeping its current end date
 
-**Sign-in throttling** is kept in memory, so it is per server process. If you run
-several processes, use a shared store such as Redis.
+**Sign-in lock.** For an existing account, failed sign-ins and the lock are stored on the
+account. For an email without an account, the same limit is kept in memory, per server
+process; if you run several processes, use a shared store such as Redis for that part.
 
 ---
 
@@ -297,26 +302,25 @@ The `fields` object is present only for validation errors. Status codes:
 | `POST /api/auth/login` | – | `{email, password, remember}`. `403` with a `verification_id` if the email isn't verified yet. |
 | `POST /api/auth/logout` | – | Ends the current session |
 | `GET /api/auth/me` | – | The current user, or `{user: null}` |
-| `POST /api/auth/forgot` | – | `{email}` → sends a reset link (see above) |
-| `GET /api/auth/reset?token=` | – | Checks a reset token |
-| `POST /api/auth/reset` | – | `{token, password}` |
+| `POST /api/auth/forgot` | – | `{email}` → emails a 6-digit code, returns a `reset_id` (see above) |
+| `POST /api/auth/reset` | – | `{reset_id, code, password, confirm_password?}` |
 | `GET /api/users/<id>` | – | Public profile and stats |
 | `GET /api/users/<id>/listings` | – | Public listings. The owner sees all states. |
-| `GET /api/users/<id>/reviews` | – | Reviews the user has received |
+| `GET /api/users/<id>/ratings` | – | Ratings the user has received, and the average |
 | `POST /api/users/<id>/report` | user | `{reason, details}` → `reference` |
 | `PATCH /api/me` | user | Update `name`, `dept`, `year`, `bio`, `phone`, `phone_visible` |
 | `POST /api/me/password` | user | `{current_password, new_password}` |
 | `POST /api/me/logout-others` | user | Signs out your other sessions |
 | `POST /api/me/deletion-request` | user | `{password}` → `reference` |
-| `GET /api/me/saved` | user | Saved listings |
+| `GET /api/me/saved` | user | Saved listings, with those no longer available marked |
 | `GET /api/me/unread` | user | Unread message count |
-| `GET /api/listings` | – | `q, category, available, min_price, max_price, sort, page, per_page` |
+| `GET /api/listings` | – | `q, category, available, condition, min_price, max_price, spot, sort, page, per_page` |
 | `GET /api/listings/<id>` | – | Listing detail (records a view) |
 | `POST /api/listings` | user | multipart: fields + `images`; `prohibited_ack=true` for a first listing |
 | `PUT /api/listings/<id>` | owner | multipart: fields + `keep_images` + new `images` |
 | `POST /api/listings/<id>/reserve`, `/release`, `/sold` | owner | Change the availability |
-| `POST /api/listings/<id>/renew` | owner | `{duration}`: expired listings only |
-| `DELETE /api/listings/<id>` | owner/admin | Delete the listing |
+| `POST /api/listings/<id>/renew` | owner | Another 30 days from now (available or expired listings) |
+| `DELETE /api/listings/<id>` | owner | Delete the listing (moderators hide listings instead) |
 | `POST` / `DELETE /api/listings/<id>/save` | user | Save or unsave |
 | `POST /api/listings/<id>/report` | user | `{reason, details}` → `reference` |
 | `GET /api/clear-outs` | user | Current sales, and your own |
@@ -327,13 +331,13 @@ The `fields` object is present only for validation errors. Status codes:
 | `POST /api/wanted/<id>/close` | author/moderator | Close a post |
 | `GET /api/conversations` | user | Your conversations, with unread counts |
 | `POST /api/conversations` | user | `{listing_id}` or `{wanted_id}`: starts or reuses a conversation |
-| `GET /api/conversations/<id>` | participant | Messages and meetups (marks them read) |
+| `GET /api/conversations/<id>` | participant | Messages, meetups and whether you can rate (marks them read) |
 | `POST /api/conversations/<id>/messages` | participant | `{body}` |
 | `POST /api/conversations/<id>/meetups` | participant | `{spot, meet_at}` (ISO time with timezone) |
 | `POST /api/meetups/<id>/respond` | participant | `{action: accept, decline or cancel}` |
-| `POST /api/reviews` | user | `{seller_id or seller_email, product, stars, satisfaction, comment, listing_id?}` |
-| `DELETE /api/reviews/<id>` | author/admin | Delete a review |
-| `GET /api/admin/stats` | moderator | Dashboard numbers |
+| `POST /api/ratings` | participant | `{conversation_id, score, comment?}`: rate the other person of a sold listing, once |
+| `DELETE /api/ratings/<id>` | admin | Delete an abusive rating |
+| `GET /api/admin/stats` | moderator | Dashboard numbers, totals and this week's |
 | `GET /api/admin/reports?status=` | moderator | Reports queue (`open`, `upheld`, `dismissed`, `all`) |
 | `POST /api/admin/reports/<id>` | moderator | `{action: uphold or dismiss, note, hide_listing?}` |
 | `GET /api/admin/listings?q=&state=` | moderator | All listings |
@@ -356,21 +360,21 @@ SQLite tables, defined in `backend/schema.sql`:
 
 | Table | Holds |
 |---|---|
-| `users` | Accounts: name, email, password hash, department, year, bio, phone and its visibility, role (`user`/`moderator`/`admin`), status (`active`/`suspended`/`deleted`) |
+| `users` | Accounts: name, email, password hash, department, year, bio, phone and its visibility, role (`user`/`moderator`/`admin`), status (`active`/`suspended`/`deleted`), failed sign-ins and lock |
 | `pending_registrations` | Sign-ups waiting for their code (deleted after a day) |
 | `sessions` | Hashed session tokens and their expiry |
-| `password_resets` | Hashed single-use reset tokens |
+| `password_resets` | Hashed single-use reset codes, with expiry and attempts |
 | `categories` | Name, icon, active or not |
 | `clear_out_sales` | Tag and pickup period of a clear-out sale |
 | `wanted_posts` | Wanted requests, open or closed |
-| `listings` | Title, category, condition, price, description, meetup spots, status, expiry, view count, removal reason |
+| `listings` | Title, category, condition, price, negotiable, description, meetup spots, status, expiry, view count, removal reason |
 | `listing_images` | Photos of each listing, in order |
 | `listing_views` | Unique viewers per listing |
 | `saved_listings` | Users' saved listings |
 | `conversations` | One per listing and buyer (or wanted post and seller), with read markers for each side |
 | `messages` | Text, meetup and system messages |
 | `meetups` | Proposed, accepted, declined and cancelled meetups |
-| `reviews` | Ratings of sellers (the reviewer's name is kept if the account is deleted) |
+| `ratings` | Buyer and seller ratings of a sold listing, one per person per listing (the rater's name is kept if the account is deleted) |
 | `reports` | Listing and user reports and how they were decided. Kept when the listing is deleted. |
 | `deletion_requests` | Account deletion requests and who completed them |
 | `audit_events` | The audit trail. Triggers block changes, and deletion before 12 months. |
@@ -388,8 +392,8 @@ and add the upgrade to `_migrate()`.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 100 API tests, each on a fresh copy of the seeded DB
-python tests/e2e_browser.py         # drives the real UI in Chrome (42 steps)
+python -m pytest -q                 # 111 API tests, each on a fresh copy of the seeded DB
+python tests/e2e_browser.py         # drives the real UI in Chrome (46 steps)
 python tests/e2e_browser.py --show  # same, with the browser window visible
 ```
 

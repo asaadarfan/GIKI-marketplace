@@ -10,6 +10,7 @@ import io
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ import urllib.request
 
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
+from werkzeug.security import generate_password_hash
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 5099
@@ -29,6 +31,8 @@ os.makedirs(OUT, exist_ok=True)
 IMG = os.path.join(WORK, "upload.png")
 buf = io.BytesIO()
 Image.new("RGB", (900, 600), (40, 120, 200)).save(IMG, "PNG")
+GIF = os.path.join(WORK, "animation.gif")
+Image.new("RGB", (60, 40), (200, 40, 40)).save(GIF, "GIF")
 
 
 def start_server():
@@ -94,7 +98,20 @@ def login(page, email, password="GIKI@2024"):
     expect(page.locator("#grid .card").first).to_be_visible()
 
 
+def prepare_accounts():
+    """The demo people can't sign in on a real site; this test needs some of them to, and a moderator."""
+    db = sqlite3.connect(os.path.join(WORK, "e2e.db"))
+    hashed = generate_password_hash("GIKI@2024")
+    db.execute("UPDATE users SET password_hash = ? WHERE email LIKE '%@demo.invalid'", (hashed,))
+    db.execute("INSERT INTO users (email, name, dept, year, password_hash, role, created_at) "
+               "VALUES ('moderator.one@giki.edu.pk', 'Test Moderator', 'CS', 4, ?, 'moderator', '2026-01-01T00:00:00Z')",
+               (hashed,))
+    db.commit()
+    db.close()
+
+
 server = start_server()
+prepare_accounts()
 try:
   with sync_playwright() as p:
       browser = p.chromium.launch(channel="chrome", headless=HEADLESS)
@@ -158,16 +175,36 @@ try:
       page.uncheck("#availonly")
       page.select_option("#sortsel", "newest")
 
+      step("condition, price range and pickup filters stay in the address")
+      page.select_option("#fcond", "Good")
+      page.fill("#fmin", "100")
+      page.fill("#fmax", "2000")
+      page.select_option("#fspot", "Cafe")
+      expect(page).to_have_url(re.compile(r"condition=Good.*min_price=100.*max_price=2000.*spot=Cafe"))
+      expect(page.locator("#grid .card .bdg").first).to_have_text("Good")
+      filtered = page.locator("#grid .card").count()
+      assert 0 < filtered < 12, filtered
+      page.reload()  # the filters come back from the address
+      expect(page.locator("#fcond")).to_have_value("Good")
+      expect(page.locator("#grid .card")).to_have_count(filtered)
+      page.fill("#fmin", "3000")
+      expect(page.locator("#ferr")).to_contain_text("minimum price can't be higher")
+      page.click("#fclear")
+      expect(page.locator("#grid .card")).to_have_count(12)
+      expect(page.locator("#fclear")).to_be_hidden()
+
       step("save a listing from the grid")
       lamp = page.locator(".card", has_text="Study Desk Lamp")
       lamp.locator("[data-save]").click()
       expect(page.locator(".tos").last).to_contain_text("Saved to watchlist")
       expect(lamp.locator("[data-save]")).to_have_class(re.compile("saved"))
+      page.locator(".card", has_text="Basketball").locator("[data-save]").click()  # hidden by the admin later
 
-      step("reviews popup from a card")
-      page.locator(".card", has_text="Arduino").locator("[data-reviews]").click()
+      step("ratings popup from a card")
+      page.locator(".card", has_text="Arduino").locator("[data-ratings]").click()
       expect(page.locator("#revp-mdl")).to_have_class(re.compile("open"))
-      expect(page.locator("#revp-body > div")).to_have_count(7)
+      expect(page.locator("#revp-body .rating-item")).to_have_count(7)
+      expect(page.locator("#revp-meta")).to_contain_text("7 ratings")
       page.keyboard.press("Escape")
       expect(page.locator("#revp-mdl")).not_to_have_class(re.compile("open"))
 
@@ -208,26 +245,25 @@ try:
       expect(page.locator(".meet-card").last).to_contain_text("Waiting for a reply")
       shot(page, "04-messages")
 
-      step("open seeded conversation clears unread badge, review seller")
+      step("open seeded conversation clears unread badge; no rating before a sale")
       page.locator(".citem", has_text="Usman Tariq").click()
       expect(page.locator(".msg.in .mb").last).to_contain_text("Rs. 750")
       expect(page.locator("#msgbdg")).to_be_hidden()
+      expect(page.locator("#revbtn")).to_have_count(0)
+      expect(page.locator("#cpan .chd")).not_to_contain_text("@")  # the other person's email isn't shown
+
+      step("rate the seller of a sold item, once")
+      page.locator(".citem", has_text="Hamza Iqbal").click()
       page.click("#revbtn")
-      expect(page.locator("#rv-seller")).to_have_value("usman.tariq@giki.edu.pk")
+      expect(page.locator("#rv-about")).to_contain_text("as the seller of")
+      page.click("#rv-submit")
+      expect(page.locator("#rv-stars-e")).to_be_visible()
       page.click("#rev-mdl .rv-star[data-v='4']")
-      page.select_option("#rv-sat", "Good")
       page.fill("#rv-txt", "Fair price, polite.")
       page.click("#rv-submit")
-      expect(page.locator(".tos").last).to_contain_text("Review submitted")
-
-      step("review gating from nav: seller never contacted")
-      page.click("#navrev")
-      page.fill("#rv-seller", "sana.malik@giki.edu.pk")
-      page.fill("#rv-prod", "Lab coat")
-      page.click("#rev-mdl .rv-star[data-v='5']")
-      page.click("#rv-submit")
-      expect(page.locator(".tos.er").last).to_contain_text("only review sellers")
-      page.keyboard.press("Escape")
+      toast(page, "your rating was saved")
+      expect(page.locator("#cpan .chd")).to_contain_text("You rated")
+      expect(page.locator("#revbtn")).to_have_count(0)
 
       step("create a listing through the wizard")
       page.goto(BASE + "/create-listing.html")
@@ -235,6 +271,10 @@ try:
       expect(page.locator("#ecat")).to_be_visible()  # validation blocks step 2
       page.select_option("#icat", "Electronics")
       page.fill("#ititl", "Noise Cancelling Headphones")
+      page.fill("#idesc", "Sony")
+      page.select_option("#icond", "Like New")
+      page.click("[data-step='2']")
+      expect(page.locator("#edesc")).to_contain_text("at least 10 characters")
       page.fill("#idesc", "Pick up from Hostel 9 room 214")
       expect(page.locator("#desc-warn")).to_have_class(re.compile("hit"))
       page.fill("#idesc", "Sony WH-1000XM4.\nComes with case.")
@@ -245,17 +285,23 @@ try:
       page.click("[data-step='2']")
       page.click("[data-step='3']")
       expect(page.locator("#ephoto")).to_be_visible()
+      page.set_input_files("#fileInput", GIF)
+      toast(page, "isn't a JPEG or PNG photo")
+      expect(page.locator("#thumbs .thmb.ok")).to_have_count(0)
       page.set_input_files("#fileInput", IMG)
       expect(page.locator("#thumbs .thmb.ok")).to_have_count(1)
       page.fill("#ipric", "12000")
+      page.check("#ineg")
       page.click("[data-step='3']")
+      expect(page.locator("#durwrap")).to_contain_text("30")
       page.click("#pbtn")
       expect(page.locator("#espot")).to_be_visible()
       page.click("#ssel [data-spot='Cafe']")
       page.fill("#custspot", "Block C Gate")
       page.click("#addspot")
       expect(page.locator("#ssel .spop.sel")).to_have_count(2)
-      expect(page.locator("#sumcon")).to_contain_text("Rs. 12,000")
+      expect(page.locator("#sumcon")).to_contain_text("Rs. 12,000 (negotiable)")
+      expect(page.locator("#sumcon")).to_contain_text("Listed for: 30 days")
       shot(page, "05-create")
       page.click("#pbtn")
       expect(page.locator("#ban-mdl")).to_have_class(re.compile("open"))  # only before the first listing
@@ -269,6 +315,7 @@ try:
       expect(page.locator("h1")).to_have_text("Noise Cancelling Headphones")
       expect(page.locator("text=Your Listing")).to_be_visible()
       expect(page.locator(".dimg img")).to_have_attribute("src", re.compile(r"^/uploads/.+\.jpg$"))
+      expect(page.locator(".dpr .neg-chip")).to_have_text("Negotiable")
       new_url = page.url
 
       step("draft was cleared after publishing")
@@ -289,10 +336,10 @@ try:
       page.click("#pbtn")
       expect(page.locator("#ok-title")).to_have_text("Changes Saved!")
       page.click("#ok-view")
-      expect(page.locator(".dpr")).to_have_text("Rs. 11,000")
+      expect(page.locator(".dpr")).to_have_text("Rs. 11,000 Negotiable")
       expect(page.locator(".thgitem")).to_have_count(2)
 
-      step("profile: my listings, mark sold, saved tab, reviews tab")
+      step("profile: my listings, mark sold, saved tab, ratings tab")
       page.goto(BASE + "/profile.html#listings")
       card = page.locator("#mygrid .card", has_text="Noise Cancelling")
       card.locator("[data-act='reserve']").click()
@@ -309,20 +356,23 @@ try:
       expect(card.locator("[data-act]")).to_have_count(1)  # sold is final: only Delete is left
       expect(page.locator("#soldcnt")).to_have_text("1")
       page.click("#tab-saved")
+      expect(page.locator("#savedgrid .card")).to_have_count(2)
+      page.locator("#savedgrid .card", has_text="Study Desk Lamp").locator("[data-save]").click()
       expect(page.locator("#savedgrid .card")).to_have_count(1)
-      page.locator("#savedgrid [data-save]").click()
-      expect(page.locator("#savedgrid .card")).to_have_count(0)
-      page.click("#tab-reviews")
-      expect(page.locator("#revlist > div")).to_have_count(3)
+      page.click("#tab-ratings")
+      expect(page.locator("#revlist .rating-item")).to_have_count(4)
+      expect(page.locator("#revlist")).to_contain_text("As a buyer")
+      expect(page.locator("#revlist [data-del-rating]")).to_have_count(0)  # only administrators delete
       shot(page, "06-profile")
 
       step("public profile of another seller")
-      page.goto(BASE + "/profile.html?id=6")
+      page.goto(BASE + "/profile.html?id=3")
       expect(page.locator("#profnm")).to_have_text("Usman Tariq")
       expect(page.locator("#tab-saved")).to_be_hidden()
       expect(page.locator("#mygrid .card")).to_have_count(1)
-      page.click("#tab-reviews")
-      expect(page.locator("#revlist [data-del-review]")).to_have_count(1)  # my review is deletable
+      page.click("#tab-ratings")
+      expect(page.locator("#revlbl")).to_contain_text("7 ratings")
+      expect(page.locator("#revthis")).to_have_count(0)  # ratings come from a sold trade, not from the profile
 
       step("settings: update profile name")
       page.goto(BASE + "/settings.html")
@@ -352,6 +402,7 @@ try:
       page.goto(BASE + "/create-listing.html")
       page.select_option("#icat", "Furniture")
       page.fill("#ititl", "Bookshelf")
+      page.fill("#idesc", "Three shelves, solid wood.")
       page.select_option("#icond", "Good")
       page.click("[data-step='2']")
       page.set_input_files("#fileInput", IMG)
@@ -397,7 +448,7 @@ try:
       ctx2 = browser.new_context(viewport={"width": 1280, "height": 860})
       p2 = ctx2.new_page()
       watch(p2, "saad")
-      login(p2, "saad.khan@giki.edu.pk")
+      login(p2, "saad.khan@demo.invalid")
       expect(p2.locator("#msgbdg")).to_have_text("1")
       p2.goto(BASE + "/messages.html")
       item = p2.locator(".citem", has_text="Asaad Arfan Khan")
@@ -449,7 +500,7 @@ try:
       mctx2 = browser.new_context(viewport={"width": 1280, "height": 860})
       pm = mctx2.new_page()
       watch(pm, "moderator")
-      login(pm, "yousaf.rehman@giki.edu.pk")
+      login(pm, "moderator.one@giki.edu.pk")
       pm.click("#avbtn")
       expect(pm.locator("#avadmin")).to_contain_text("Moderation")
       pm.click("#avadmin")
@@ -493,7 +544,7 @@ try:
       expect(p3.locator("#rep-body tr")).to_contain_text("1 upheld report")
       p3.click("#tab-users")
       p3.fill("#user-q", "saad.khan")
-      expect(p3.locator("#user-body tr", has_text="saad.khan@giki.edu.pk")).to_have_count(1)
+      expect(p3.locator("#user-body tr", has_text="saad.khan@demo.invalid")).to_have_count(1)
       expect(p3.locator("#user-body tr")).to_have_count(1)
       p3.locator("#user-body [data-status='suspended']").click()
       p3.click("#cf-ok")
@@ -544,10 +595,25 @@ try:
       shot(p3, "18-categories")
       p3.click("#tab-audit")
       expect(p3.locator("#aud-body tr").first).to_contain_text("Deactivated category")
-      expect(p3.locator("#aud-body")).to_contain_text("Yousaf Rehman")
+      expect(p3.locator("#aud-body")).to_contain_text("Test Moderator")
       shot(p3, "19-audit")
       p3.select_option("#aud-area", "auth")
       expect(p3.locator("#aud-body tr").first).to_contain_text("wrong password")
+
+      step("weekly figures on the admin page")
+      p3.click("#tab-reports")
+      expect(p3.locator("#stats .stat-hd")).to_contain_text("This week")
+      expect(p3.locator("#stats")).to_contain_text("New users")
+
+      step("a saved listing that was hidden shows as unavailable")
+      page.goto(BASE + "/profile.html#saved")
+      gone = page.locator("#savedgrid .card.gone")
+      expect(gone).to_contain_text("Basketball Official Size")
+      expect(gone).to_contain_text("no longer available")
+      expect(page.locator("#savedlbl")).to_contain_text("1 no longer available")
+      shot(page, "25-saved-unavailable")
+      gone.locator("[data-save]").click()
+      expect(page.locator("#savedgrid .card")).to_have_count(0)
 
       step("delete listing from detail page")
       page.goto(new_url)
@@ -614,27 +680,43 @@ try:
       p4.goto(BASE + "/profile.html")
       expect(p4.locator("#mygrid")).to_contain_text("No listings yet")
 
-      step("forgot password -> reset -> sign in with new password")
+      step("five wrong passwords lock the account; the message offers a reset")
       ctx5 = browser.new_context(viewport={"width": 1280, "height": 860})
       p5 = ctx5.new_page()
       watch(p5, "reset")
       p5.goto(BASE + "/login.html")
+      for _ in range(5):
+          p5.fill("#em", "test.student@giki.edu.pk")
+          p5.fill("#pw", "Wrong-pass9")
+          p5.click("#loginbtn")
+          expect(p5.locator("#loginbtn")).to_be_enabled()
+      expect(p5.locator("#aerr")).to_contain_text("locked for 15 more minutes")
       p5.fill("#em", "test.student@giki.edu.pk")
-      p5.click("#forgotlnk")
+      p5.fill("#pw", "student123")  # even the right password is refused now
+      p5.click("#loginbtn")
+      expect(p5.locator("#aerr")).to_contain_text("locked")
+      shot(p5, "26-locked")
+
+      step("forgot password -> emailed code -> new password -> sign in")
+      p5.click("#aerr [data-open-forgot]")
       expect(p5.locator("#fpem")).to_have_value("test.student@giki.edu.pk")
       p5.click("#fpsubmit")
-      link = p5.locator("#fpdone a")
-      expect(link).to_be_visible()
-      link.click()
-      p5.wait_for_url(re.compile(r".*reset-password\.html\?token=.+"))
-      expect(p5.locator("#who")).to_contain_text("test.student@giki.edu.pk")
-      p5.fill("#np", "newpass123")
-      p5.fill("#np2", "newpass123")
-      p5.click("#rsbtn")
-      expect(p5.locator("#okbar")).to_be_visible()
+      expect(p5.locator("#fptext")).to_contain_text("expires in 15 minutes")
+      expect(p5.locator("#fpnote")).to_contain_text("Your code is")
+      expect(p5.locator("#fpresend")).to_be_disabled()
+      reset_code = re.search(r"\d{6}", p5.locator("#fpnote").inner_text()).group()
+      p5.fill("#fpcode", f"{(int(reset_code) + 1) % 1000000:06d}")
+      p5.fill("#fppw", "newpass123")
+      p5.fill("#fppw2", "newpass123")
+      p5.click("#fpcodesubmit")
+      expect(p5.locator("#fpcode-e")).to_contain_text("Wrong or expired")
+      shot(p5, "27-reset-code")
+      p5.fill("#fpcode", reset_code)
+      p5.click("#fpcodesubmit")
+      expect(p5.locator("#okmsg")).to_contain_text("password was changed")
       p4.reload()  # the old session was revoked
       p4.wait_for_url(re.compile(r".*login\.html.*"))
-      login(p5, "test.student@giki.edu.pk", "newpass123")
+      login(p5, "test.student@giki.edu.pk", "newpass123")  # the reset also ended the lock
 
       step("request account deletion, admin completes it")
       p5.goto(BASE + "/settings.html")
@@ -658,7 +740,7 @@ try:
       mctx = browser.new_context(viewport={"width": 390, "height": 800}, is_mobile=True, has_touch=True)
       mp = mctx.new_page()
       watch(mp, "mobile")
-      login(mp, "ajwa.aamir@giki.edu.pk")
+      login(mp, "usman.tariq@demo.invalid")
       shot(mp, "09-mobile-home")
       mp.goto(BASE + "/messages.html")
       expect(mp.locator("#clist")).to_be_visible()

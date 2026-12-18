@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from PIL import Image
+from werkzeug.security import generate_password_hash
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -14,11 +15,12 @@ from backend import create_app, init_db  # noqa: E402
 PASSWORD = "GIKI@2024"
 ADMIN_PASSWORD = "Admin@2024"
 ASAAD = "asaad.arfan@giki.edu.pk"
-AJWA = "ajwa.aamir@giki.edu.pk"
+STUDENT2 = "student.two@giki.edu.pk"   # test accounts, added below (not demo data)
+MODERATOR = "moderator.one@giki.edu.pk"
 ADMIN = "admin@giki.edu.pk"
-USMAN = "usman.tariq@giki.edu.pk"     # seller of listing 1 (Calculus)
-ALI = "ali.rehman@giki.edu.pk"        # seller of listing 2 (Calculator)
-HAMZA = "hamza.iqbal@giki.edu.pk"     # seller of listing 5 (sold charger)
+USMAN = "usman.tariq@demo.invalid"     # seller of listing 1 (Calculus)
+ALI = "ali.rehman@demo.invalid"        # seller of listing 2 (Calculator)
+HAMZA = "hamza.iqbal@demo.invalid"     # seller of listing 5 (charger, sold to Asaad)
 
 
 @pytest.fixture(scope="session")
@@ -27,6 +29,15 @@ def template_db(tmp_path_factory):
     d = tmp_path_factory.mktemp("template")
     app = create_app({"DB_PATH": str(d / "seed.db"), "UPLOAD_DIR": str(d / "up")}, init_database=False)
     init_db(app)
+    # Demo sellers can't sign in on a real site; the tests need them to, and two more students.
+    db = sqlite3.connect(str(d / "seed.db"))
+    hashed = generate_password_hash(PASSWORD)
+    db.execute("UPDATE users SET password_hash = ? WHERE email LIKE '%@demo.invalid'", (hashed,))
+    for email, name, role in ((STUDENT2, "Second Student", "user"), (MODERATOR, "Test Moderator", "moderator")):
+        db.execute("INSERT INTO users (email, name, dept, year, password_hash, role, created_at) "
+                   "VALUES (?, ?, 'CS', 2, ?, ?, '2026-01-01T00:00:00Z')", (email, name, hashed, role))
+    db.commit()
+    db.close()
     return str(d / "seed.db")
 
 
@@ -83,6 +94,10 @@ class Client:
         return r.get_json()["user"]
 
 
+def user_id(app, email):
+    return sql(app, "SELECT id FROM users WHERE email = ?", (email,))[0][0]
+
+
 def sql(app, query, params=()):
     """Run one statement on the app's database, e.g. to move a date into the past."""
     db = sqlite3.connect(app.config["DB_PATH"])
@@ -118,11 +133,10 @@ def listing_form(**overrides):
     form = {
         "category": "Electronics",
         "title": "Test Headphones",
-        "description": "Barely used.",
+        "description": "Barely used, works perfectly.",
         "condition": "Good",
         "price": "1500",
         "spots": '["Cafe", "TUC"]',
-        "duration": "14",
         "prohibited_ack": "true",
     }
     form.update(overrides)

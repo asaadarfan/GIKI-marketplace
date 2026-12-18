@@ -4,7 +4,7 @@ import re
 import sqlite3
 
 import pytest
-from conftest import ADMIN, AJWA, ASAAD, PASSWORD, USMAN, Client, listing_form, png_bytes, sql, with_images
+from conftest import ADMIN, ASAAD, HAMZA, PASSWORD, STUDENT2, USMAN, Client, listing_form, png_bytes, sql, user_id, with_images
 
 FORM = {"name": "  New   Student ", "email": "New.Student@giki.edu.pk", "dept": "EE", "year": "2",
         "password": "secret123", "confirm_password": "secret123", "accept_terms": True}
@@ -116,7 +116,7 @@ def test_code_is_never_shown_outside_dev_mode(client, app):
 # ------------------------------------------------------------ FR-27
 
 def test_phone_is_private_by_default(login_as):
-    asaad, ajwa, admin = login_as(ASAAD), login_as(AJWA), login_as(ADMIN)
+    asaad, ajwa, admin = login_as(ASAAD), login_as(STUDENT2), login_as(ADMIN)
     me = asaad.get("/api/auth/me").get_json()["user"]
     assert me["phone"] == "" and me["phone_visible"] is False
     r = asaad.patch("/api/me", {"phone": "0300 123-4567"})
@@ -151,8 +151,12 @@ def test_deletion_request_queue_and_completion(login_as, app):
     l = c.post("/api/listings", data=with_images(listing_form(), png_bytes())).get_json()["listing"]
     path = os.path.join(app.config["UPLOAD_DIR"], os.path.basename(l["images"][0]["url"]))
     c.patch("/api/me", {"phone": "03001234567", "phone_visible": True})
-    c.post("/api/reviews", {"seller_email": USMAN, "product": "Calculus", "stars": 5})
-    cid = [x for x in c.get("/api/conversations").get_json()["conversations"] if x["other"]["email"] == USMAN][0]["id"]
+    hamza = user_id(app, HAMZA)
+    convs = c.get("/api/conversations").get_json()["conversations"]
+    charger = [x for x in convs if x["other"]["id"] == hamza][0]["id"]
+    assert c.post("/api/ratings", {"conversation_id": charger, "score": 5}).status_code == 201
+    assert sql(app, "SELECT COUNT(*) FROM ratings WHERE ratee_id = ?", (uid,)) == [(4,)]
+    cid = [x for x in convs if x["other"]["id"] == user_id(app, USMAN)][0]["id"]
 
     assert c.delete("/api/me", {"password": PASSWORD}).status_code in (404, 405)  # no immediate deletion any more
     assert c.post("/api/me/deletion-request", {"password": "wrong"}).status_code == 400
@@ -182,8 +186,9 @@ def test_deletion_request_queue_and_completion(login_as, app):
     assert chat.status_code == 200 and chat.get_json()["conversation"]["other"]["name"] == "Deleted user"
     assert "Asaad" not in chat.get_data(as_text=True) and ASAAD not in chat.get_data(as_text=True)
     assert usman.post(f"/api/conversations/{cid}/messages", {"body": "hello?"}).status_code == 400
-    reviews = usman.get("/api/users/6/reviews")
-    assert "Deleted user" in reviews.get_data(as_text=True) and "Asaad" not in reviews.get_data(as_text=True)
+    given = usman.get(f"/api/users/{hamza}/ratings")
+    assert "Deleted user" in given.get_data(as_text=True) and "Asaad" not in given.get_data(as_text=True)
+    assert sql(app, "SELECT COUNT(*) FROM ratings WHERE ratee_id = ?", (uid,)) == [(0,)]  # ratings received go
     assert ASAAD not in admin.get("/api/admin/users").get_data(as_text=True)
     assert audit(app, "account.delete")[0][1:] == (uid, "success", reference)
     # every table: nothing holds the person's address any more
@@ -219,17 +224,18 @@ def test_failed_sign_ins_and_locks_are_audited_without_secrets(client, app):
     assert "Wr0ng-secret" not in everything and "ghost" not in everything and ASAAD not in everything
 
 
-def test_audit_trail_is_admin_only_and_records_refusals(login_as):
+def test_audit_trail_is_admin_only_and_records_refusals(login_as, app):
     asaad, admin = login_as(ASAAD), login_as(ADMIN)
     assert asaad.get("/api/admin/audit").status_code == 403
-    assert login_as("yousaf.rehman@giki.edu.pk").get("/api/admin/audit").status_code == 403
-    admin.patch("/api/admin/users/3", {"status": "suspended"})
-    admin.patch("/api/admin/users/3", {"status": "active", "role": "moderator"})
+    assert login_as("moderator.one@giki.edu.pk").get("/api/admin/audit").status_code == 403
+    sid = user_id(app, STUDENT2)
+    admin.patch(f"/api/admin/users/{sid}", {"status": "suspended"})
+    admin.patch(f"/api/admin/users/{sid}", {"status": "active", "role": "moderator"})
     events = admin.get("/api/admin/audit").get_json()["events"]
     assert [e["action"] for e in events] == ["user.reactivate", "user.role", "user.suspend", "access.denied",
                                              "access.denied"]
     assert events[1]["actor"]["name"] == "Marketplace Admin" and events[1]["details"] == "user -> moderator"
-    assert events[1]["target"]["name"] == "Ajwa Aamir" and events[1]["created_at"]
+    assert events[1]["target"]["name"] == "Second Student" and events[1]["created_at"]
     assert events[4]["outcome"] == "refused" and events[4]["actor"]["name"] == "Asaad Arfan"
     assert len(admin.get("/api/admin/audit?outcome=refused").get_json()["events"]) == 2
     assert len(admin.get("/api/admin/audit?area=user").get_json()["events"]) == 3

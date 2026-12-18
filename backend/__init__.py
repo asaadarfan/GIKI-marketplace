@@ -36,8 +36,8 @@ def create_app(overrides=None, init_database=True):
         init_db(app)
     app.extensions["login_throttle"] = LoginThrottle()
 
-    from .routes import admin, auth, clearouts, listings, messages, reviews, users, wanted
-    for module in (auth, users, listings, clearouts, wanted, messages, reviews, admin):
+    from .routes import admin, auth, clearouts, listings, messages, ratings, users, wanted
+    for module in (auth, users, listings, clearouts, wanted, messages, ratings, admin):
         app.register_blueprint(module.bp)
 
     @app.get("/api/meta")
@@ -55,8 +55,7 @@ def create_app(overrides=None, init_database=True):
             "prohibited_items": cfg.PROHIBITED_ITEMS,
             "departments": cfg.DEPARTMENTS,
             "years": cfg.YEARS,
-            "durations": cfg.DURATIONS,
-            "satisfaction": cfg.SATISFACTION,
+            "listing_days": app.config["LISTING_DAYS"],
             "report_reasons": cfg.REPORT_REASONS,
             "user_report_reasons": cfg.USER_REPORT_REASONS,
             "email_domain": cfg.EMAIL_DOMAIN,

@@ -48,13 +48,12 @@ def erase_account(db, user_id):
         "DELETE FROM wanted_posts WHERE user_id = ?",
         "DELETE FROM saved_listings WHERE user_id = ?",
         "DELETE FROM listing_views WHERE user_id = ?",
-        "DELETE FROM reviews WHERE seller_id = ?",
+        "DELETE FROM ratings WHERE ratee_id = ?",
         "DELETE FROM sessions WHERE user_id = ?",
         "DELETE FROM password_resets WHERE user_id = ?",
     ):
         db.execute(sql, (user_id,))
-    db.execute("UPDATE reviews SET reviewer_name = ?, reviewer_dept = '' WHERE reviewer_id = ?",
-               (DELETED_NAME, user_id))
+    db.execute("UPDATE ratings SET rater_name = ?, rater_dept = '' WHERE rater_id = ?", (DELETED_NAME, user_id))
     db.execute("""UPDATE meetups SET status = 'cancelled', responded_at = ? WHERE status IN ('proposed', 'accepted')
                   AND conversation_id IN (SELECT id FROM conversations WHERE ? IN (buyer_id, seller_id))""",
                (now_iso(), user_id))
@@ -63,7 +62,8 @@ def erase_account(db, user_id):
     db.execute(
         """UPDATE users SET email = ?, name = ?, dept = '', year = NULL, bio = '', phone = NULL, phone_visible = 0,
                   password_hash = '!', role = 'user', status = 'deleted', last_login_at = NULL,
-                  privacy_accepted_at = NULL, prohibited_ack_at = NULL WHERE id = ?""",
+                  privacy_accepted_at = NULL, prohibited_ack_at = NULL, failed_logins = 0, locked_until = NULL
+                  WHERE id = ?""",
         (f"deleted-{user_id}@deleted.invalid", DELETED_NAME, user_id))
     return photos
 
