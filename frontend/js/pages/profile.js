@@ -1,4 +1,4 @@
-/* Profile: your own (listings you manage, saved items, reviews received) or
+/* Profile: your own (listings you manage, saved items, ratings received) or
  * another student's public profile (profile.html?id=N). */
 (function () {
   "use strict";
@@ -8,7 +8,7 @@
 
   function swTab(name) {
     if (!isMe && name === "saved") name = "listings";
-    ["listings", "saved", "reviews"].forEach(function (t) {
+    ["listings", "saved", "ratings"].forEach(function (t) {
       $("tab-" + t).classList.toggle("on", t === name);
       $("tab-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
       $("p-" + t).classList.toggle("on", t === name);
@@ -34,9 +34,7 @@
     if (isMe) {
       $("profacts").innerHTML = '<a href="settings.html" class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35);">&#9881; Edit Profile</a>';
     } else {
-      $("profacts").innerHTML = '<button class="btn btn-sm" id="revthis" style="background:var(--ac);color:#fff;border-color:var(--ac);">&#9998; Review ' + esc(u.name.split(" ")[0]) + "</button>" +
-        '<button class="btn btn-sm" id="repthis"' + (u.has_reported ? " disabled" : "") + ' style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35);">&#128681; ' + (u.has_reported ? "Reported" : "Report") + "</button>";
-      $("revthis").addEventListener("click", openReviewForProfile);
+      $("profacts").innerHTML = '<button class="btn btn-sm" id="repthis"' + (u.has_reported ? " disabled" : "") + ' style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35);">&#128681; ' + (u.has_reported ? "Reported" : "Report") + "</button>";
       $("repthis").addEventListener("click", function () {
         GIKI.openReport("Report " + u.name, "/users/" + u.id, GIKI.meta.user_report_reasons, function () {
           profile.has_reported = true;
@@ -44,10 +42,6 @@
         });
       });
     }
-  }
-
-  function openReviewForProfile() {
-    GIKI.openReviewModal({ sellerId: profile.id, sellerName: profile.name });
   }
 
   // ---------------------------------------------------------------- listings
@@ -96,9 +90,19 @@
     var g = $("savedgrid");
     if (!savedListings.length) {
       g.innerHTML = GIKI.emptyState("&#9825;", "No saved items", "Tap the heart on any listing to save it here.");
+      $("savedlbl").textContent = "";
       return;
     }
-    g.innerHTML = savedListings.map(function (l) { return GIKI.listingCard(l); }).join("");
+    // Sold, expired and hidden listings stay on the list, marked, until the student removes them (FR-47).
+    g.innerHTML = savedListings.map(function (l) {
+      if (l.state !== "unavailable") return GIKI.listingCard(l);
+      return '<div class="card lc gone"><div class="ci" style="background:var(--sf2)"><span class="fb">' + esc(l.icon) + "</span>" +
+        '<div class="state-ov removed">UNAVAILABLE</div></div><div class="cb"><div class="ct" title="' + esc(l.title) + '">' + esc(l.title) +
+        '</div><p class="hint" style="margin:.2rem 0 .5rem;">This listing is no longer available.</p>' +
+        '<button class="btn btn-gh btn-sm saved" data-save="' + l.id + '">Remove from saved</button></div></div>';
+    }).join("");
+    var gone = savedListings.filter(function (l) { return !l.available; }).length;
+    $("savedlbl").textContent = savedListings.length + " saved" + (gone ? " · " + gone + " no longer available" : "");
   }
 
   async function loadSaved() {
@@ -111,17 +115,15 @@
     }
   }
 
-  // ---------------------------------------------------------------- reviews
+  // ---------------------------------------------------------------- ratings (FR-45)
 
-  async function loadReviews() {
+  async function loadRatings() {
     try {
-      var r = await GIKI.api("GET", "/users/" + profile.id + "/reviews");
-      $("revlbl").textContent = isMe ? "Reviews you have received" :
-        (r.rating.count ? "⭐ " + r.rating.avg.toFixed(1) + " from " + r.rating.count + " review" + (r.rating.count !== 1 ? "s" : "") : "Reviews");
-      $("revlist").innerHTML = r.reviews.length ?
-        r.reviews.map(function (x) { return GIKI.reviewHtml(x, { deletable: true }); }).join("") :
+      var r = await GIKI.api("GET", "/users/" + profile.id + "/ratings");
+      $("revlbl").textContent = (isMe ? "Ratings you have received: " : "") + GIKI.ratingSummary(r.rating);
+      $("revlist").innerHTML = r.ratings.length ? r.ratings.map(GIKI.ratingHtml).join("") :
         '<div style="text-align:center;padding:2.5rem;color:var(--tx3);"><div style="font-size:2.5rem;opacity:.4;margin-bottom:.5rem;">&#9733;</div>' +
-        '<h4 style="color:var(--tx2);margin-bottom:.3rem;">No reviews yet</h4><p style="font-size:.82rem;">Reviews appear after buyers rate their experience.</p></div>';
+        '<h4 style="color:var(--tx2);margin-bottom:.3rem;">No ratings yet</h4><p style="font-size:.82rem;">After a sale, the buyer and the seller can rate each other from their chat.</p></div>';
     } catch (err) {
       $("revlist").innerHTML = '<p style="color:var(--er);">' + esc(err.message) + "</p>";
     }
@@ -134,17 +136,6 @@
     if (tab) {
       swTab(tab.getAttribute("data-tab"));
       history.replaceState(null, "", window.location.pathname + window.location.search + "#" + tab.getAttribute("data-tab"));
-      return;
-    }
-    var del = e.target.closest("[data-del-review]");
-    if (del) {
-      if (!(await GIKI.confirm("Delete your review?", "This removes your review from " + profile.name + "'s profile.", "Delete", true))) return;
-      try {
-        await GIKI.api("DELETE", "/reviews/" + del.getAttribute("data-del-review"));
-        GIKI.toast("Review deleted", "ok");
-        loadReviews();
-        refreshStats();
-      } catch (err) { GIKI.fail(err); }
       return;
     }
     var act = e.target.closest("[data-act]");
@@ -165,14 +156,14 @@
     }
   });
 
-  document.addEventListener("giki:reviewed", function (e) {
-    if (!isMe && e.detail.seller.id === profile.id) { loadReviews(); refreshStats(); }
-  });
+  document.addEventListener("giki:rated", function () { loadRatings(); refreshStats(); });
 
-  window.addEventListener("hashchange", function () {
+  function tabFromHash() {
     var h = window.location.hash.replace("#", "");
-    if (["listings", "saved", "reviews"].indexOf(h) !== -1) swTab(h);
-  });
+    if (h === "reviews") h = "ratings";  // old links
+    if (["listings", "saved", "ratings"].indexOf(h) !== -1) swTab(h);
+  }
+  window.addEventListener("hashchange", tabFromHash);
 
   GIKI.boot({ active: "profile.html" }).then(async function (me) {
     var qid = parseInt(GIKI.qs("id"), 10);
@@ -189,20 +180,16 @@
       }
       $("tab-listings").textContent = "Listings";
       $("tab-saved").hidden = true;
-      $("revbtn").textContent = "✎ Review " + profile.name.split(" ")[0];
-      $("revbtn").addEventListener("click", openReviewForProfile);
     } else {
       profile = (await GIKI.api("GET", "/users/" + me.id)).user;
       $("newbtn").hidden = false;
       $("lfilter").hidden = false;
       $("lfilter").addEventListener("change", renderListings);
-      $("revbtn").addEventListener("click", function () { GIKI.openReviewModal({}); });
       loadSaved();
     }
     renderHeader();
     loadListings();
-    loadReviews();
-    var h = window.location.hash.replace("#", "");
-    if (["listings", "saved", "reviews"].indexOf(h) !== -1) swTab(h);
+    loadRatings();
+    tabFromHash();
   }).catch(GIKI.fail);
 })();

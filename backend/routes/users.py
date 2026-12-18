@@ -17,7 +17,7 @@ from .auth import me_payload, validate_new_password
 bp = Blueprint("users", __name__, url_prefix="/api")
 
 
-def _get_visible_user(db, user_id):
+def get_visible_user(db, user_id):
     row = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if not row or row["status"] == "deleted" or (
             row["status"] != "active" and g.user["role"] != "admin" and row["id"] != g.user["id"]):
@@ -29,7 +29,7 @@ def _get_visible_user(db, user_id):
 @login_required
 def get_user(user_id):
     db = get_db()
-    row = _get_visible_user(db, user_id)
+    row = get_visible_user(db, user_id)
     data = user_json(row, private=(row["id"] == g.user["id"]))
     data.update(user_stats(db, user_id, now_iso()))
     data["is_me"] = row["id"] == g.user["id"]
@@ -44,7 +44,7 @@ def get_user(user_id):
 def user_listings(user_id):
     """The owner sees all of their listings (any state); others see the public ones."""
     db = get_db()
-    _get_visible_user(db, user_id)
+    get_visible_user(db, user_id)
     params = {"uid": g.user["id"], "now": now_iso(), "seller": user_id}
     where = "l.seller_id = :seller"
     if user_id != g.user["id"]:
@@ -53,36 +53,11 @@ def user_listings(user_id):
     return jsonify({"listings": [listing_json(r, g.user["id"]) for r in rows]})
 
 
-@bp.get("/users/<int:user_id>/reviews")
-@login_required
-def user_reviews(user_id):
-    db = get_db()
-    _get_visible_user(db, user_id)
-    rows = db.execute(
-        "SELECT * FROM reviews WHERE seller_id = ? ORDER BY created_at DESC, id DESC", (user_id,)).fetchall()
-    reviews = [{
-        "id": r["id"],
-        "from": r["reviewer_name"],
-        "dept": r["reviewer_dept"],
-        "product": r["product"],
-        "stars": r["stars"],
-        "satisfaction": r["satisfaction"],
-        "comment": r["comment"],
-        "listing_id": r["listing_id"],
-        "created_at": r["created_at"],
-        "updated_at": r["updated_at"],
-        "is_mine": r["reviewer_id"] == g.user["id"],
-    } for r in rows]
-    count = len(reviews)
-    avg = round(sum(r["stars"] for r in reviews) / count, 1) if count else None
-    return jsonify({"reviews": reviews, "rating": {"avg": avg, "count": count}})
-
-
 @bp.post("/users/<int:user_id>/report")
 @login_required
 def report_user(user_id):
     db = get_db()
-    _get_visible_user(db, user_id)
+    get_visible_user(db, user_id)
     if user_id == g.user["id"]:
         raise ApiError(400, "You can't report yourself.")
     v = Validator(json_body())
@@ -201,10 +176,20 @@ def saved_listings():
     db = get_db()
     rows = db.execute(
         LISTING_SELECT + """ JOIN saved_listings sv ON sv.listing_id = l.id AND sv.user_id = :uid
-        WHERE l.status <> 'removed' AND u.status = 'active'
         ORDER BY sv.created_at DESC, l.id DESC""",
         {"uid": g.user["id"], "now": now_iso()}).fetchall()
-    return jsonify({"listings": [listing_json(r, g.user["id"]) for r in rows]})
+    out = []
+    for r in rows:
+        if r["state"] == "removed" or r["seller_status"] != "active":
+            # Hidden by a moderator, or the seller is gone: only the title stays, so the student
+            # knows what it was and can remove it.
+            out.append({"id": r["id"], "title": r["title"], "icon": r["icon"], "state": "unavailable",
+                        "available": False, "is_saved": True})
+            continue
+        item = listing_json(r, g.user["id"])
+        item["available"] = r["state"] in ("active", "reserved")
+        out.append(item)
+    return jsonify({"listings": out})
 
 
 @bp.get("/me/unread")

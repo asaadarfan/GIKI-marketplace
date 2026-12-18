@@ -40,6 +40,19 @@
     </span>
     <span id="rescnt" style="margin-left:auto;font-size:.77rem;color:var(--tx3);"></span>
   </div>
+  <!-- Narrow the results (FR-14, FR-36); every filter is kept in the page address -->
+  <form class="filters" id="fform" role="search" aria-label="Filter listings" style="margin-top:-.3rem;">
+    <label for="fcond" style="font-size:.8rem;font-weight:600;color:var(--tx2);">Condition</label>
+    <select id="fcond" class="fc" style="width:auto;padding:.36rem .6rem;font-size:.8rem;"><option value="">Any</option></select>
+    <label for="fmin" style="font-size:.8rem;font-weight:600;color:var(--tx2);">Price (Rs.)</label>
+    <input type="number" id="fmin" class="fc" style="width:6.2rem;padding:.36rem .6rem;font-size:.8rem;" min="0" step="1" inputmode="numeric" placeholder="Min" aria-label="Minimum price">
+    <span aria-hidden="true" style="color:var(--tx3);">&ndash;</span>
+    <input type="number" id="fmax" class="fc" style="width:6.2rem;padding:.36rem .6rem;font-size:.8rem;" min="0" step="1" inputmode="numeric" placeholder="Max" aria-label="Maximum price">
+    <label for="fspot" style="font-size:.8rem;font-weight:600;color:var(--tx2);">Pickup at</label>
+    <select id="fspot" class="fc" style="width:auto;padding:.36rem .6rem;font-size:.8rem;"><option value="">Anywhere</option></select>
+    <button type="button" class="btn btn-gh btn-sm" id="fclear" hidden>Clear filters</button>
+    <span class="ferr" id="ferr" role="alert" style="flex-basis:100%;margin:0;"></span>
+  </form>
   <div class="grid" id="grid"><div class="loading"><span class="spin"></span></div></div>
   <div class="load-more" id="moreWrap" hidden><button class="btn btn-ol" id="moreBtn">Load more</button></div>
 </div>

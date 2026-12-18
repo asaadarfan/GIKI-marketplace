@@ -1,7 +1,8 @@
 """Demo data, ported from the original prototype's hard-coded JS arrays.
 
-Every seeded account uses the password GIKI@2024, except the admin
-(admin@giki.edu.pk / Admin@2024 unless GIKI_ADMIN_EMAIL / GIKI_ADMIN_PASSWORD say otherwise).
+The only demo account anyone can sign in to is asaad.arfan@giki.edu.pk (password GIKI@2024),
+plus the admin (admin@giki.edu.pk / Admin@2024 unless GIKI_ADMIN_EMAIL / GIKI_ADMIN_PASSWORD say
+otherwise). The other demo people have addresses on a domain that can't exist, and no password.
 With GIKI_SEED_DEMO=false only the admin account is created (seed_admin_only).
 """
 import json
@@ -17,34 +18,42 @@ DEMO_PASSWORD = "GIKI@2024"
 ADMIN_PASSWORD = "Admin@2024"
 ADMIN_EMAIL = "admin@giki.edu.pk"
 ADMIN_NAME = "Marketplace Admin"
-# Gets the moderator role only while the admin password is the public demo one too: with a
-# private admin password, a moderator account anyone can open would defeat the purpose.
-DEMO_MODERATOR = "yousaf.rehman@giki.edu.pk"
+DEMO_ACCOUNT = "asaad.arfan@giki.edu.pk"
+KEEP_DEMO_EMAILS = {DEMO_ACCOUNT}
+# Reserved for invalid addresses (RFC 2606), so no real person can own one and nothing is sent there.
+DEMO_DOMAIN = "demo.invalid"
+UNUSABLE_PASSWORD = "!"   # no password matches it
 
 TEAM = [
-    ("asaad.arfan@giki.edu.pk", "Asaad Arfan", "CS", 3),
-    ("ajwa.aamir@giki.edu.pk", "Ajwa Aamir", "CS", 2),
-    ("asfar.javed@giki.edu.pk", "Asfar Javed", "CS", 3),
-    ("yousaf.rehman@giki.edu.pk", "Yousaf Rehman", "CS", 4),
+    (DEMO_ACCOUNT, "Asaad Arfan", "CS", 3),
 ]
 
 # (email, name, dept, year) for the sellers of the 12 original listings.
 SELLERS = [
-    ("usman.tariq@giki.edu.pk", "Usman Tariq", "CS", 3),
-    ("ali.rehman@giki.edu.pk", "Ali Rehman", "EE", 2),
-    ("saad.khan@giki.edu.pk", "Saad Khan", "ME", 4),
-    ("bilal.ali@giki.edu.pk", "Bilal Ali", "CE", 3),
-    ("hamza.iqbal@giki.edu.pk", "Hamza Iqbal", "CS", 2),
-    ("fahad.siddiqui@giki.edu.pk", "Fahad Siddiqui", "EE", 3),
-    ("zainab.bibi@giki.edu.pk", "Zainab Bibi", "MGS", 1),
-    ("mustafa.qureshi@giki.edu.pk", "Mustafa Qureshi", "ME", 2),
-    ("nabeel.ahmed@giki.edu.pk", "Nabeel Ahmed", "CS", 4),
-    ("rizwan.shah@giki.edu.pk", "Rizwan Shah", "Math", 3),
-    ("ahmed.butt@giki.edu.pk", "Ahmed Butt", "CS", 4),
-    ("sana.malik@giki.edu.pk", "Sana Malik", "CHE", 2),
+    ("usman.tariq@" + DEMO_DOMAIN, "Usman Tariq", "CS", 3),
+    ("ali.rehman@" + DEMO_DOMAIN, "Ali Rehman", "EE", 2),
+    ("saad.khan@" + DEMO_DOMAIN, "Saad Khan", "ME", 4),
+    ("bilal.ali@" + DEMO_DOMAIN, "Bilal Ali", "CE", 3),
+    ("hamza.iqbal@" + DEMO_DOMAIN, "Hamza Iqbal", "CS", 2),
+    ("fahad.siddiqui@" + DEMO_DOMAIN, "Fahad Siddiqui", "EE", 3),
+    ("zainab.bibi@" + DEMO_DOMAIN, "Zainab Bibi", "MGS", 1),
+    ("mustafa.qureshi@" + DEMO_DOMAIN, "Mustafa Qureshi", "ME", 2),
+    ("nabeel.ahmed@" + DEMO_DOMAIN, "Nabeel Ahmed", "CS", 4),
+    ("rizwan.shah@" + DEMO_DOMAIN, "Rizwan Shah", "Math", 3),
+    ("ahmed.butt@" + DEMO_DOMAIN, "Ahmed Butt", "CS", 4),
+    ("sana.malik@" + DEMO_DOMAIN, "Sana Malik", "CHE", 2),
 ]
 
 DEMO_EMAILS = [email for email, *_ in TEAM + SELLERS]
+# The demo addresses before version 3, used to recognise demo accounts in an old database.
+LEGACY_DEMO_EMAILS = [f"{name}@giki.edu.pk" for name in (
+    "asaad.arfan", "ajwa.aamir", "asfar.javed", "yousaf.rehman", "usman.tariq", "ali.rehman", "saad.khan",
+    "bilal.ali", "hamza.iqbal", "fahad.siddiqui", "zainab.bibi", "mustafa.qureshi", "nabeel.ahmed", "rizwan.shah",
+    "ahmed.butt", "sana.malik")]
+
+
+def demo_email(name):
+    return f"{name}@{DEMO_DOMAIN}"
 
 # seller index, title, price, category, condition, spots, icon, image, sold, age_days, views, description
 LISTINGS = [
@@ -177,40 +186,43 @@ LISTING_REVIEWS = {
 
 # Reviews the team accounts had received in the original profile page.
 TEAM_REVIEWS = {
-    "asaad.arfan@giki.edu.pk": [
+    DEMO_ACCOUNT: [
         ("Ayesha N.", "EE·Y1", 5, "Very honest seller. Item exactly as described. Would buy from again.", "Apr 28"),
         ("M. Hassan", "ME·Y2", 5, "Quick response, smooth meetup, great item.", "Apr 20"),
         ("S. Fatima", "CS·Y3", 4, "Good experience. Item was slightly different from photo but still good value.", "Mar 15")],
-    "ajwa.aamir@giki.edu.pk": [
-        ("Omar K.", "CS·Y2", 5, "Great seller, item was exactly as described. Quick meetup!", "May 2"),
-        ("Zara M.", "EE·Y3", 4, "Smooth transaction. Highly recommend.", "Apr 18")],
-    "asfar.javed@giki.edu.pk": [
-        ("Ali R.", "ME·Y1", 5, "Perfect condition, exactly as listed. Very responsive.", "Apr 30"),
-        ("Hina T.", "CS·Y1", 5, "Super fast response and easy meetup. Will buy again.", "Apr 10"),
-        ("Kamran B.", "EE·Y1", 4, "Good seller, item works perfectly.", "Mar 22")],
-    "yousaf.rehman@giki.edu.pk": [
-        ("Sara J.", "CS·Y3", 5, "Item was in great condition and seller was very helpful.", "May 1")],
 }
 
 # (buyer email, listing index, [(from_buyer, text, minutes_ago)], buyer_has_read_all)
 CONVERSATIONS = [
-    ("asaad.arfan@giki.edu.pk", 0, [
+    (DEMO_ACCOUNT, 0, [
         (True, "Hi, is the calculus book still available?", 70),
         (False, "Yes it is — good condition, all pages intact.", 66),
         (True, "Can you do Rs. 700?", 60),
         (False, "I can do Rs. 750, that's my final price.", 10),
     ], False),
-    ("asaad.arfan@giki.edu.pk", 1, [
+    (DEMO_ACCOUNT, 1, [
         (True, "Is the calculator in good shape?", 300),
         (False, "All buttons working fine, used it one semester only.", 295),
         (True, "Meet at Library Entrance tomorrow at 10 AM?", 290),
         (False, "Sure, see you there!", 288),
     ], True),
-    ("ajwa.aamir@giki.edu.pk", 10, [
+    (demo_email("sana.malik"), 10, [
         (True, "What switch type is the keyboard?", 1500),
         (False, "Red switches — quiet and linear, great for typing.", 1490),
     ], True),
+    # Listing 4 is sold to Asaad, so the two can rate each other (FR-45). The seller already has.
+    (DEMO_ACCOUNT, 4, [
+        (True, "Is the 65W charger still available? My laptop takes USB-C.", 3000),
+        (False, "Yes, it works with most USB-C laptops. Cafe tomorrow at 2?", 2990),
+        (True, "Perfect, see you there.", 2985),
+        (False, "Thanks for the quick deal!", 1500),
+    ], True),
 ]
+# (rater email, ratee email, listing index, ratee's role, score, comment)
+RATINGS = [
+    (demo_email("hamza.iqbal"), DEMO_ACCOUNT, 4, "buyer", 5, "On time at the cafe and paid exactly as agreed."),
+]
+
 
 
 def _review_date(label):
@@ -224,15 +236,15 @@ def _review_date(label):
 
 
 def demo_logins(conn, admin_email=ADMIN_EMAIL, custom_admin_password=False):
-    """The sign-in page's "Test Accounts" buttons. Moderator and admin are left out when the
+    """The sign-in page's "Test Accounts" buttons: the demo student, and the admin unless the
     admin password was set privately (GIKI_ADMIN_PASSWORD)."""
-    rows = [(email, DEMO_PASSWORD) for email in DEMO_EMAILS[:2]]
+    rows = [(DEMO_ACCOUNT, DEMO_PASSWORD)]
     if not custom_admin_password:
-        rows += [(DEMO_MODERATOR, DEMO_PASSWORD), (admin_email, ADMIN_PASSWORD)]
+        rows.append((admin_email, ADMIN_PASSWORD))
     out = []
     for email, password in rows:
         user = conn.execute("SELECT role FROM users WHERE email = ? AND status = 'active'", (email,)).fetchone()
-        if user and (email != DEMO_MODERATOR or user["role"] == "moderator"):
+        if user:
             out.append({"email": email, "password": password, "role": user["role"]})
     return out
 
@@ -245,7 +257,7 @@ def seed_admin_only(conn, admin_email, admin_password):
 
 
 def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
-    if admin_email in {email for email, *_ in TEAM + SELLERS}:
+    if admin_email in DEMO_EMAILS:
         raise RuntimeError(f"GIKI_ADMIN_EMAIL {admin_email} is already a demo account; choose another email.")
     now = utcnow()
     created = iso(now - timedelta(days=30))
@@ -261,44 +273,43 @@ def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
     ids = {}
     ids[admin_email] = add_user(admin_email, ADMIN_NAME, "CS", 4, role="admin",
                                 pw_hash=generate_password_hash(admin_password))
-    for email, name, dept, year in TEAM + SELLERS:
-        moderator = email == DEMO_MODERATOR and admin_password == ADMIN_PASSWORD
-        ids[email] = add_user(email, name, dept, year, role="moderator" if moderator else "user")
+    for email, name, dept, year in TEAM:
+        ids[email] = add_user(email, name, dept, year)
+    for email, name, dept, year in SELLERS:
+        ids[email] = add_user(email, name, dept, year, pw_hash=UNUSABLE_PASSWORD)
 
     listing_ids = []
     for (seller_idx, title, price, cat, cond, spots, icon, image, sold, age, views, desc) in LISTINGS:
         seller_id = ids[SELLERS[seller_idx][0]]
         created_at = now - timedelta(days=age, hours=seller_idx)
         cur = conn.execute(
-            """INSERT INTO listings (seller_id, title, description, price, category, condition, icon, spots, status,
-                                     duration_days, views, created_at, updated_at, expires_at, sold_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (seller_id, title, desc, price, cat, cond, icon or dict(DEFAULT_CATEGORIES)[cat], json.dumps(spots),
+            """INSERT INTO listings (seller_id, title, description, price, negotiable, category, condition, icon, spots,
+                                     status, duration_days, views, created_at, updated_at, expires_at, sold_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (seller_id, title, desc, price, "negotiable" in desc.lower() or price >= 3000, cat, cond,
+             icon or dict(DEFAULT_CATEGORIES)[cat], json.dumps(spots),
              "sold" if sold else "active", 30, views, iso(created_at), iso(created_at),
              iso(created_at + timedelta(days=30)), iso(now - timedelta(days=1)) if sold else None))
         listing_ids.append(cur.lastrowid)
         conn.execute("INSERT INTO listing_images (listing_id, url, position) VALUES (?,?,0)",
                      (cur.lastrowid, f"/images/{image}"))
 
+    # The prototype's reviews, by people who have no account here, so they aren't tied to a sale.
+    def add_rating(ratee_id, rater_name, rater_dept, title, score, comment, when, listing_id=None, rater_id=None,
+                   ratee_role="seller"):
+        conn.execute(
+            """INSERT INTO ratings (listing_id, listing_title, rater_id, rater_name, rater_dept, ratee_id, ratee_role,
+                                    score, comment, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (listing_id, title, rater_id, rater_name, rater_dept, ratee_id, ratee_role, score, comment, when))
+
     for idx, reviews in LISTING_REVIEWS.items():
         seller_id = ids[SELLERS[LISTINGS[idx][0]][0]]
-        product = LISTINGS[idx][1]
-        for name, dept, stars, sat, text, date in reviews:
-            when = _review_date(date)
-            conn.execute(
-                """INSERT INTO reviews (seller_id, reviewer_id, reviewer_name, reviewer_dept, listing_id, product, stars,
-                                        satisfaction, comment, created_at, updated_at)
-                   VALUES (?,NULL,?,?,?,?,?,?,?,?,?)""",
-                (seller_id, name, dept, listing_ids[idx], product, stars, sat, text, when, when))
+        for name, dept, stars, _satisfaction, text, date in reviews:
+            add_rating(seller_id, name, dept, LISTINGS[idx][1], stars, text, _review_date(date))
 
     for email, reviews in TEAM_REVIEWS.items():
         for name, dept, stars, text, date in reviews:
-            when = _review_date(date)
-            conn.execute(
-                """INSERT INTO reviews (seller_id, reviewer_id, reviewer_name, reviewer_dept, listing_id, product, stars,
-                                        satisfaction, comment, created_at, updated_at)
-                   VALUES (?,NULL,?,?,NULL,?,?,'',?,?,?)""",
-                (ids[email], name, dept, "Marketplace purchase", stars, text, when, when))
+            add_rating(ids[email], name, dept, "Marketplace purchase", stars, text, _review_date(date))
 
     for buyer_email, idx, msgs, read_all in CONVERSATIONS:
         buyer_id = ids[buyer_email]
@@ -322,21 +333,26 @@ def seed(conn, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
             "UPDATE conversations SET last_message_at = ?, buyer_last_read = ?, seller_last_read = ? WHERE id = ?",
             (iso(now - timedelta(minutes=msgs[-1][2])), buyer_read, last_id, conv_id))
 
+    people = {email: (name, f"{dept}·Y{year}") for email, name, dept, year in TEAM + SELLERS}
+    for rater, ratee, idx, role, score, text in RATINGS:
+        add_rating(ids[ratee], *people[rater], LISTINGS[idx][1], score, text, iso(now - timedelta(minutes=1400)),
+                   listing_id=listing_ids[idx], rater_id=ids[rater], ratee_role=role)
+
     # One open report so the admin moderation queue has something in it.
     conn.execute(
         "INSERT INTO reports (listing_id, listing_title, subject_user_id, reporter_id, reason, details, created_at) "
         "VALUES (?,?,?,?,?,?,?)",
-        (listing_ids[7], LISTINGS[7][1], ids[SELLERS[7][0]], ids["ajwa.aamir@giki.edu.pk"], "Inaccurate description",
+        (listing_ids[7], LISTINGS[7][1], ids[SELLERS[7][0]], ids[demo_email("hamza.iqbal")], "Inaccurate description",
          "The photo looks like a different ball from the one described.", iso(now - timedelta(hours=5))))
 
     # A clear-out sale and two wanted posts, so those pages aren't empty.
     today = dt.date.fromisoformat(pk_date())
     cur = conn.execute("INSERT INTO clear_out_sales (seller_id, tag, pickup_start, pickup_end, created_at) "
                        "VALUES (?,?,?,?,?)",
-                       (ids["ahmed.butt@giki.edu.pk"], "Graduating, everything must go", today.isoformat(),
+                       (ids[demo_email("ahmed.butt")], "Graduating, everything must go", today.isoformat(),
                         (today + timedelta(days=14)).isoformat(), iso(now)))
     conn.execute("UPDATE listings SET clear_out_id = ? WHERE id = ?", (cur.lastrowid, listing_ids[10]))
-    for email, title, max_price, hours in (("sana.malik@giki.edu.pk", "Organic Chemistry textbook", 1200, 30),
-                                           ("hamza.iqbal@giki.edu.pk", "Second-hand bicycle", None, 5)):
+    for email, title, max_price, hours in ((demo_email("sana.malik"), "Organic Chemistry textbook", 1200, 30),
+                                           (demo_email("hamza.iqbal"), "Second-hand bicycle", None, 5)):
         conn.execute("INSERT INTO wanted_posts (user_id, title, max_price, created_at) VALUES (?,?,?,?)",
                      (ids[email], title, max_price, iso(now - timedelta(hours=hours))))

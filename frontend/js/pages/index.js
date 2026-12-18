@@ -1,8 +1,8 @@
-/* Home page: browse, search, filter by category, sort, paginate. */
+/* Home page: browse, search, filter by category, condition, price and pickup spot, sort, paginate. */
 (function () {
   "use strict";
   var $ = GIKI.$, esc = GIKI.esc;
-  var state = { cat: "All", q: "", sort: "newest", available: false, page: 1 };
+  var state = { cat: "All", q: "", sort: "newest", available: false, page: 1, condition: "", min: "", max: "", spot: "" };
   var listings = [];
   var requestSeq = 0;
 
@@ -12,6 +12,10 @@
     if (state.cat !== "All") p.set("cat", state.cat);
     if (state.sort !== "newest") p.set("sort", state.sort);
     if (state.available) p.set("available", "1");
+    if (state.condition) p.set("condition", state.condition);
+    if (state.min) p.set("min_price", state.min);
+    if (state.max) p.set("max_price", state.max);
+    if (state.spot) p.set("spot", state.spot);
     var qs = p.toString();
     history.replaceState(null, "", "index.html" + (qs ? "?" + qs : ""));
   }
@@ -40,6 +44,10 @@
     if (state.cat !== "All") p.set("category", state.cat);
     if (state.q) p.set("q", state.q);
     if (state.available) p.set("available", "1");
+    if (state.condition) p.set("condition", state.condition);
+    if (state.min) p.set("min_price", state.min);
+    if (state.max) p.set("max_price", state.max);
+    if (state.spot) p.set("spot", state.spot);
     var btn = $("moreBtn");
     if (append) GIKI.setBusy(btn, true, "Loading…");
     try {
@@ -61,7 +69,7 @@
             'Nobody is selling this right now.<br><a class="btn btn-pr btn-sm" style="margin-top:.7rem;" href="wanted.html?title=' +
             encodeURIComponent(state.q) + '">Post a wanted request</a>') :
           GIKI.emptyState("&#128269;", "No listings found",
-          state.cat !== "All" || state.available ? "Try a different category or clear the filters." :
+          state.cat !== "All" || state.available || filtered() ? "Try a different category or clear the filters." :
             'Nothing for sale yet. <a href="create-listing.html" style="color:var(--pr);font-weight:600;">List the first item</a>!');
         return;
       }
@@ -75,7 +83,34 @@
     }
   }
 
+  function filtered() {
+    return !!(state.condition || state.min || state.max || state.spot);
+  }
+
+  function wholeNumber(v) {
+    v = String(v || "").trim();
+    return /^\d{1,9}$/.test(v) ? String(Number(v)) : "";
+  }
+
+  /** Read the filter row; false (with a message) if the price range is backwards. */
+  function readFilters() {
+    var min = $("fmin").value.trim(), max = $("fmax").value.trim();
+    var bad = (min && !wholeNumber(min)) || (max && !wholeNumber(max));
+    $("ferr").textContent = bad ? "Prices must be whole rupees." :
+      min && max && Number(min) > Number(max) ? "The minimum price can't be higher than the maximum price." : "";
+    $("ferr").classList.toggle("show", !!$("ferr").textContent);
+    $("fmin").classList.toggle("err", !!$("ferr").textContent);
+    $("fmax").classList.toggle("err", !!$("ferr").textContent);
+    if ($("ferr").textContent) return false;
+    state.condition = $("fcond").value;
+    state.min = wholeNumber(min);
+    state.max = wholeNumber(max);
+    state.spot = $("fspot").value;
+    return true;
+  }
+
   function refresh() {
+    $("fclear").hidden = !filtered();
     syncUrl();
     renderQueryChip();
     load(false);
@@ -93,6 +128,24 @@
     if (cat && GIKI.meta.categories.indexOf(cat) !== -1) state.cat = cat;
     if (["newest", "price_asc", "price_desc"].indexOf(qp.get("sort")) !== -1) state.sort = qp.get("sort");
     state.available = qp.get("available") === "1";
+    if (GIKI.meta.conditions.indexOf(qp.get("condition")) !== -1) state.condition = qp.get("condition");
+    state.min = wholeNumber(qp.get("min_price"));
+    state.max = wholeNumber(qp.get("max_price"));
+    if (state.min && state.max && Number(state.min) > Number(state.max)) state.max = "";
+    state.spot = (qp.get("spot") || "").trim().slice(0, 40);
+
+    $("fcond").insertAdjacentHTML("beforeend", GIKI.meta.conditions.map(function (c) {
+      return '<option value="' + esc(c) + '">' + esc(c) + "</option>";
+    }).join(""));
+    var spots = GIKI.meta.spots.slice();
+    if (state.spot && spots.indexOf(state.spot) === -1) spots.push(state.spot);
+    $("fspot").insertAdjacentHTML("beforeend", spots.map(function (s) {
+      return '<option value="' + esc(s) + '">' + esc(s) + "</option>";
+    }).join(""));
+    $("fcond").value = state.condition;
+    $("fmin").value = state.min;
+    $("fmax").value = state.max;
+    $("fspot").value = state.spot;
 
     $("navq").value = state.q;
     $("sortsel").value = state.sort;
@@ -126,5 +179,16 @@
     $("sortsel").addEventListener("change", function () { state.sort = $("sortsel").value; refresh(); });
     $("availonly").addEventListener("change", function () { state.available = $("availonly").checked; refresh(); });
     $("moreBtn").addEventListener("click", function () { state.page += 1; load(true); });
+    function applyFilters() { if (readFilters()) refresh(); }
+    $("fcond").addEventListener("change", applyFilters);
+    $("fspot").addEventListener("change", applyFilters);
+    $("fmin").addEventListener("input", GIKI.debounce(applyFilters, 400));
+    $("fmax").addEventListener("input", GIKI.debounce(applyFilters, 400));
+    $("fform").addEventListener("submit", function (e) { e.preventDefault(); applyFilters(); });
+    $("fclear").addEventListener("click", function () {
+      $("fcond").value = $("fspot").value = $("fmin").value = $("fmax").value = "";
+      readFilters();
+      refresh();
+    });
   }).catch(GIKI.fail);
 })();

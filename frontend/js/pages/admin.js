@@ -54,9 +54,17 @@
         ["Sold", s.sold_listings], ["Hidden", s.removed_listings],
       ];
       if (isAdmin) items.push(["Users", s.users], ["Suspended", s.suspended_users], ["Deletion requests", s.deletion_requests]);
-      $("stats").innerHTML = items.map(function (i) {
-        return '<div class="card stat"><div class="sv">' + Number(i[1]).toLocaleString() + '</div><div class="sl">' + esc(i[0]) + "</div></div>";
-      }).join("");
+      // This week's figures, from Monday 00:00 Pakistan time (FR-44).
+      var since = new Date(s.week_start).toLocaleDateString("en-PK", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Karachi" });
+      var week = [["New listings", s.week.active_listings], ["Sold", s.week.sold_listings]];
+      if (isAdmin) week.unshift(["New users", s.week.users]);
+      function tiles(list) {
+        return list.map(function (i) {
+          return '<div class="card stat"><div class="sv">' + Number(i[1]).toLocaleString() + '</div><div class="sl">' + esc(i[0]) + "</div></div>";
+        }).join("");
+      }
+      $("stats").innerHTML = tiles(items) +
+        '<p class="stat-hd">This week <span>(since ' + esc(since) + ", 00:00 PKT)</span></p>" + tiles(week);
     } catch (err) { GIKI.fail(err); }
   }
 
@@ -346,7 +354,8 @@
     "user.role": "Changed role", "user.suspend": "Suspended user", "user.reactivate": "Reactivated user",
     "listing.hide": "Hid listing", "listing.restore": "Restored listing",
     "report.uphold": "Upheld report", "report.dismiss": "Dismissed report", "report.decide": "Tried to decide report",
-    "review.delete": "Deleted review", "wanted.close": "Closed wanted post",
+    "rating.delete": "Deleted rating", "review.delete": "Deleted review", "wanted.close": "Closed wanted post",
+    "auth.password_reset": "Reset password with emailed code",
     "category.create": "Added category", "category.rename": "Renamed category", "category.icon": "Changed category icon",
     "category.deactivate": "Deactivated category", "category.reactivate": "Activated category",
     "deletion.request": "Requested deletion", "account.delete": "Deleted account",

@@ -14,7 +14,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from .utils import ApiError
 
 Image.MAX_IMAGE_PIXELS = 40_000_000  # refuse decompression bombs
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP"}
+ALLOWED_FORMATS = {"JPEG", "PNG"}   # judged by the decoded content, not the file name (FR-10)
 UPLOAD_URL_PREFIX = "/uploads/"
 
 
@@ -31,7 +31,7 @@ def _process(file_storage):
             fmt = probe.format
             probe.verify()
         if fmt not in ALLOWED_FORMATS:
-            raise ApiError(400, "Photos must be JPEG, PNG, WebP, GIF or BMP.", {"images": "Unsupported format."})
+            raise ApiError(400, "Photos must be JPEG or PNG images.", {"images": "Only JPEG or PNG photos are accepted."})
         img = Image.open(BytesIO(data))
         img.seek(0)
         img = ImageOps.exif_transpose(img)

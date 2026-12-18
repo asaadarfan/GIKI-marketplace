@@ -4,15 +4,15 @@ import secrets
 import sqlite3
 from datetime import timedelta
 
-from flask import Blueprint, current_app, g, jsonify, make_response, request
+from flask import Blueprint, current_app, g, jsonify, make_response
 
 from .. import audit, mailer
-from ..auth import (clear_session_cookie, create_session, hash_password, login_required, new_token,
+from ..auth import (clear_session_cookie, create_session, hash_password, locked_error, login_required, new_token,
                     set_session_cookie, token_hash, verify_password)
 from ..config import DEPARTMENTS, EMAIL_DOMAIN, LIMITS, YEARS
 from ..db import get_db
 from ..queries import user_json, user_stats
-from ..utils import ApiError, Validator, iso, json_body, now_iso, utcnow
+from ..utils import ApiError, Validator, iso, json_body, now_iso, parse_iso, utcnow
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -93,12 +93,12 @@ def _throttle_codes(db, email):
         raise ApiError(429, "Too many codes were requested for this email. Please try again tomorrow.")
 
 
-def _new_code():
-    """(code, columns to store for it)"""
+def _new_code(minutes=None):
+    """(code, (code hash, sent at, expires at))"""
     code = f"{secrets.randbelow(1_000_000):06d}"
     now = utcnow()
     return code, (hash_password(code), iso(now),
-                  iso(now + timedelta(minutes=current_app.config["CODE_MINUTES"])))
+                  iso(now + timedelta(minutes=minutes or current_app.config["CODE_MINUTES"])))
 
 
 def _code_response(db, token, email, code, status):
@@ -243,25 +243,45 @@ def login():
                      details=reason if user else f"{reason}, unknown account")
         db.commit()
 
+    cfg, now = current_app.config, utcnow()
+    # A locked account refuses even the right password until the lock ends (FR-05).
     try:
-        throttle.check(email)
+        if user is None:
+            throttle.check(email)
+        elif user["locked_until"] and user["locked_until"] > iso(now):
+            raise locked_error((parse_iso(user["locked_until"]) - now).total_seconds())
     except ApiError:
         audit_failure("auth.login", "locked")
         raise
-    if not verify_password(user["password_hash"] if user else None, password) or user is None:
-        token = _unverified_signup(db, email, password) if user is None else None
-        if token:
-            audit_failure("auth.login", "email not verified")
-            raise ApiError(403, "Please verify your email first. Enter the code we sent you.",
-                           extra={"verification_id": token, "email": email})
+    # Always check a hash, so an unknown email takes as long as a wrong password.
+    password_ok = verify_password(user["password_hash"] if user else None, password)
+    if user is None or not password_ok:
+        if user is None:
+            token = _unverified_signup(db, email, password)
+            if token:
+                audit_failure("auth.login", "email not verified")
+                raise ApiError(403, "Please verify your email first. Enter the code we sent you.",
+                               extra={"verification_id": token, "email": email})
         audit_failure("auth.login", "wrong password")
-        if throttle.fail(email):
+        if user is None:
+            locked = throttle.fail(email)
+        else:
+            failures = user["failed_logins"] + 1
+            locked = failures >= cfg["LOGIN_MAX_FAILURES"]
+            # The counter starts again after a lock, so the next lock needs five new failures.
+            db.execute("UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?",
+                       (0 if locked else failures,
+                        iso(now + timedelta(minutes=cfg["LOGIN_LOCK_MINUTES"])) if locked else user["locked_until"],
+                        user["id"]))
+            db.commit()
+        if locked:
             audit_failure("auth.lock", "too many failures")
+            raise locked_error(cfg["LOGIN_LOCK_MINUTES"] * 60)  # tell them now, not on the next try
         raise ApiError(401, "Incorrect email or password.")
     if user["status"] != "active":
         audit_failure("auth.login", "account suspended")
         raise ApiError(403, "This account has been suspended. Contact the marketplace admins.")
-    throttle.reset(email)
+    db.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", (user["id"],))
     return _signed_in_response(db, user, remember=bool(data.get("remember", True)))
 
 
@@ -284,64 +304,85 @@ def me():
     return jsonify({"user": me_payload(db, row)})
 
 
+# ------------------------------------------------------------------ password reset with an emailed code (FR-07)
+
+def _throttle_resets(db, user_id):
+    cfg, now = current_app.config, utcnow()
+    last, total = db.execute("SELECT MAX(created_at), COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > ?",
+                             (user_id, iso(now - timedelta(days=1)))).fetchone()
+    if last and last > iso(now - timedelta(seconds=cfg["CODE_RESEND_SECONDS"])):
+        raise ApiError(429, "A code was sent to this email less than a minute ago. Please wait a moment and try again.")
+    if total >= cfg["CODES_PER_DAY"]:
+        raise ApiError(429, "Too many codes were requested for this email. Please try again tomorrow.")
+
+
 @bp.post("/forgot")
 def forgot():
+    """Email a 6-digit code. The answer looks the same whether or not the email has an account."""
     data = json_body()
     email = normalize_email(data.get("email"))
     if not email:
         raise ApiError(400, "Please enter your GIKI email.", {"email": "Email is required."})
     db = get_db()
     user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-    payload = {"ok": True,
-               "message": "If an account exists for that email, a password reset link has been sent."}
+    minutes = current_app.config["RESET_CODE_MINUTES"]
+    token = new_token()
+    payload = {"ok": True, "reset_id": token, "email": email, "expires_minutes": minutes,
+               "resend_seconds": current_app.config["CODE_RESEND_SECONDS"], "email_sent": mailer.can_send(),
+               "message": "If an account exists for that email, we have sent it a 6-digit code."}
     if user and user["status"] == "active":
-        token = new_token()
-        minutes = current_app.config["RESET_TOKEN_MINUTES"]
-        # Only the newest link stays valid.
-        db.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))
-        db.execute("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)",
-                   (token_hash(token), user["id"], now_iso(), iso(utcnow() + timedelta(minutes=minutes))))
-        link = mailer.link(f"reset-password.html?token={token}", request.host_url)
-        mailer.queue(db, user, "Reset your GIKI Marketplace password", [
-            f"Hi {user['name']},", f"Use this reset link to set a new password: {link}",
-            f"It works once and expires in {minutes} minutes. If you didn't ask for it, you can ignore this email."],
-            expires_minutes=minutes)
+        _throttle_resets(db, user["id"])
+        code, (code_hash, sent_at, expires_at) = _new_code(minutes)
+        # Only the newest code works.
+        db.execute("UPDATE password_resets SET expires_at = ? WHERE user_id = ? AND expires_at > ?",
+                   (sent_at, user["id"], sent_at))
+        db.execute("INSERT INTO password_resets (token_hash, user_id, code_hash, created_at, expires_at) "
+                   "VALUES (?,?,?,?,?)", (token_hash(token), user["id"], code_hash, sent_at, expires_at))
+        mailer.queue(db, user, "Your GIKI Marketplace password reset code", [
+            f"Hi {user['name']},", f"Your password reset code is {code}",
+            f"It works once and expires in {minutes} minutes. If you didn't ask for it, you can ignore this email: "
+            "your password stays the same."], expires_minutes=minutes)
         db.commit()
         if current_app.config["DEV_MODE"]:
-            # Lets the app be tried without a mail server.
-            payload["dev_reset_url"] = link
+            payload["dev_code"] = code  # lets the app be tried without a mail server
     return jsonify(payload)
-
-
-def _reset_row(db, token):
-    if not isinstance(token, str) or not token or len(token) > 200:
-        return None
-    return db.execute(
-        """SELECT r.user_id, u.email, u.name FROM password_resets r JOIN users u ON u.id = r.user_id
-           WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ? AND u.status = 'active'""",
-        (token_hash(token), now_iso())).fetchone()
-
-
-@bp.get("/reset")
-def reset_check():
-    row = _reset_row(get_db(), request.args.get("token"))
-    if not row:
-        raise ApiError(400, "This reset link is invalid or has expired. Please request a new one.")
-    return jsonify({"valid": True, "email": row["email"], "name": row["name"]})
 
 
 @bp.post("/reset")
 def reset_password():
+    """Body: reset_id, code, password, confirm_password?"""
     data = json_body()
     db = get_db()
-    row = _reset_row(db, data.get("token"))
-    if not row:
-        raise ApiError(400, "This reset link is invalid or has expired. Please request a new one.")
+    token = data.get("reset_id")
+    row = None
+    if isinstance(token, str) and 0 < len(token) <= 200:
+        row = db.execute(
+            """SELECT r.*, u.email, u.status FROM password_resets r JOIN users u ON u.id = r.user_id
+               WHERE r.token_hash = ?""", (token_hash(token),)).fetchone()
+    code = re.sub(r"\s", "", str(data.get("code") or ""))
+    if not re.fullmatch(r"\d{6}", code):
+        raise ApiError(400, "Enter the 6-digit code from the email.", {"code": "Enter the 6-digit code from the email."})
     v = Validator(data)
     validate_new_password(v, "password", "confirm_password" if "confirm_password" in data else None)
     clean = v.check()
-    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(clean["password"]), row["user_id"]))
-    db.execute("UPDATE password_resets SET used_at = ? WHERE token_hash = ?", (now_iso(), token_hash(data["token"])))
+
+    # One message for every kind of bad code, so it doesn't reveal whether the email has an account.
+    wrong = ApiError(400, "That code is wrong or has expired. Check the newest email, or ask for a new code.",
+                     {"code": "Wrong or expired code."})
+    if row is None or row["used_at"] or row["expires_at"] <= now_iso() or row["status"] != "active":
+        raise wrong
+    counted = db.execute("UPDATE password_resets SET attempts = attempts + 1 WHERE token_hash = ? AND attempts < ?",
+                         (row["token_hash"], current_app.config["CODE_MAX_ATTEMPTS"])).rowcount
+    db.commit()
+    if not counted or not verify_password(row["code_hash"], code):
+        raise wrong
+    used = db.execute("UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+                      (now_iso(), row["token_hash"])).rowcount
+    if not used:
+        raise wrong
+    db.execute("UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?",
+               (hash_password(clean["password"]), row["user_id"]))
     db.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))  # sign out everywhere
+    audit.record(db, "auth.password_reset", "user", row["user_id"])
     db.commit()
     return jsonify({"ok": True, "email": row["email"]})

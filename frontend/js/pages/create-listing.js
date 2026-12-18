@@ -15,7 +15,7 @@
   var FIELD_MAP = {
     category: ["icat", "ecat", 1], title: ["ititl", "etitl", 1], description: ["idesc", "edesc", 1],
     condition: ["icond", "econd", 1], images: [null, "ephoto", 2], price: ["ipric", "epric", 2],
-    spots: [null, "espot", 3], duration: ["idur", "edur", 3],
+    spots: [null, "espot", 3],
   };
 
   function showE(field, msg) {
@@ -53,6 +53,9 @@
       if (!$("icat").value) { showE("category", "Please select a category."); ok = false; } else clrE("category");
       var t = $("ititl").value.trim();
       if (t.length < 3) { showE("title", "Please enter a title (min 3 characters)."); ok = false; } else clrE("title");
+      var minDesc = (GIKI.meta.limits.description || [10])[0];
+      if ($("idesc").value.trim().length < minDesc) { showE("description", "Please describe the item (at least " + minDesc + " characters)."); ok = false; }
+      else clrE("description");
       if (!$("icond").value) { showE("condition", "Please select a condition."); ok = false; } else clrE("condition");
     }
     if (s === 2) {
@@ -92,11 +95,11 @@
   var lastPreviewKey = null;
 
   function buildSum() {
-    var dur = editId ? "" : "<br><b>Duration:</b> " + esc($("idur").value) + " days";
+    var dur = editId ? "" : "<br><b>Listed for:</b> " + (GIKI.meta.listing_days || 30) + " days";
     $("sumcon").innerHTML = "<b>Title:</b> " + esc($("ititl").value.trim() || "—") +
       "<br><b>Category:</b> " + esc($("icat").value || "—") +
       "<br><b>Condition:</b> " + esc($("icond").value || "—") +
-      "<br><b>Price:</b> " + ($("ipric").value ? esc(GIKI.price($("ipric").value)) : "Rs. —") +
+      "<br><b>Price:</b> " + ($("ipric").value ? esc(GIKI.price($("ipric").value)) : "Rs. —") + ($("ineg").checked ? " (negotiable)" : "") +
       "<br><b>Photos:</b> " + photos.length +
       "<br><b>Spots:</b> " + esc(selSpots.join(", ") || "—") + dur;
   }
@@ -129,7 +132,8 @@
 
   function compress(file) {
     return new Promise(function (resolve, reject) {
-      if (!/^image\//.test(file.type)) { reject(new Error("“" + file.name + "” is not an image.")); return; }
+      // JPEG and PNG only (FR-10), checked here because the photo is re-encoded before upload.
+      if (!/^image\/(jpeg|png)$/.test(file.type)) { reject(new Error("“" + file.name + "” isn't a JPEG or PNG photo.")); return; }
       var reader = new FileReader();
       reader.onerror = function () { reject(new Error("Couldn't read “" + file.name + "”.")); };
       reader.onload = function (e) {
@@ -216,7 +220,7 @@
     saveT = setTimeout(function () {
       var d = {
         category: $("icat").value, title: $("ititl").value, description: $("idesc").value,
-        condition: $("icond").value, price: $("ipric").value, spots: selSpots, duration: $("idur").value,
+        condition: $("icond").value, price: $("ipric").value, negotiable: $("ineg").checked, spots: selSpots,
       };
       var empty = !d.category && !d.title && !d.description && !d.condition && !d.price && !d.spots.length;
       try {
@@ -241,7 +245,7 @@
     if (GIKI.meta.conditions.indexOf(d.condition) !== -1) $("icond").value = d.condition;
     $("ipric").value = d.price || "";
     selSpots = Array.isArray(d.spots) ? d.spots.filter(function (s) { return typeof s === "string"; }).slice(0, MAX_SPOTS) : [];
-    if (GIKI.meta.durations.indexOf(Number(d.duration)) !== -1) $("idur").value = String(d.duration);
+    $("ineg").checked = d.negotiable === true;
     $("drafttext").innerHTML = "&#8635; Restored your unsaved draft";
     $("draftbar").style.display = "block";
     $("draftdiscard").hidden = false;
@@ -264,11 +268,11 @@
     fd.append("description", $("idesc").value.trim());
     fd.append("condition", $("icond").value);
     fd.append("price", String(Number($("ipric").value)));
+    fd.append("negotiable", $("ineg").checked ? "true" : "false");
     fd.append("spots", JSON.stringify(selSpots));
     if (editId) {
       fd.append("keep_images", JSON.stringify(photos.filter(function (p) { return p.id; }).map(function (p) { return p.id; })));
     } else {
-      fd.append("duration", $("idur").value);
       fd.append("prohibited_ack", "true");
     }
     var n = 0;
@@ -312,9 +316,7 @@
     $("icond").innerHTML = '<option value="">Select condition…</option>' + m.conditions.map(function (c) {
       return '<option value="' + esc(c) + '">' + esc(c) + " — " + esc(m.condition_hints[c] || "") + "</option>";
     }).join("");
-    $("idur").innerHTML = m.durations.map(function (d) {
-      return '<option value="' + d + '"' + (d === 14 ? " selected" : "") + ">" + d + " days" + (d === 14 ? " (recommended)" : "") + "</option>";
-    }).join("");
+    $("durdays").textContent = m.listing_days || 30;
   }
 
   async function loadForEdit() {
@@ -342,6 +344,7 @@
     $("idesc").value = l.description;
     $("icond").value = l.condition;
     $("ipric").value = l.price;
+    $("ineg").checked = !!l.negotiable;
     selSpots = l.spots.slice();
     photos = l.images.map(function (im) { return { id: im.id, url: im.url }; });
     return true;
@@ -366,7 +369,7 @@
     renderThumbs();
     ready = true;
 
-    ["icat", "ititl", "idesc", "icond", "ipric", "idur"].forEach(function (fid) {
+    ["icat", "ititl", "idesc", "icond", "ipric", "ineg"].forEach(function (fid) {
       $(fid).addEventListener("input", function () { upPrev(); trigSave(); });
       $(fid).addEventListener("change", function () { upPrev(); trigSave(); });
     });

@@ -7,7 +7,7 @@ from datetime import timedelta
 from email import message_from_string
 
 import pytest
-from conftest import ADMIN_PASSWORD, ASAAD, USMAN, Client, listing_form, png_bytes, sql, with_images
+from conftest import ADMIN_PASSWORD, ASAAD, USMAN, Client, listing_form, png_bytes, sql, user_id, with_images
 from werkzeug.security import generate_password_hash
 
 from backend import create_app, jobs, mailer
@@ -93,7 +93,7 @@ def test_failed_email_is_retried(app, client, smtp):
     assert run(app, mailer.deliver) == 0  # not due yet
     sql(app, "UPDATE outbox SET next_attempt_at = '2020-01-01T00:00:00Z'")
     assert run(app, mailer.deliver) == 1
-    assert "https://market.example.com/reset-password.html?token=" in text(smtp.mail[0])
+    assert "Your password reset code is " in text(smtp.mail[0]) and "15 minutes" in text(smtp.mail[0])
 
 
 def test_expired_email_is_dropped(app, client, smtp):
@@ -119,7 +119,7 @@ def test_expiry_reminder_is_sent_exactly_once(app, login_as):
     assert len(reminders_when_expiring_in(days=1)) == 1
     # a renewed listing gets its own reminder next time
     reminders_when_expiring_in(days=-1)
-    assert c.post(f"/api/listings/{lid}/renew", {"duration": 7}).status_code == 200
+    assert c.post(f"/api/listings/{lid}/renew").status_code == 200
     assert len(reminders_when_expiring_in(days=2)) == 2
 
 
@@ -127,13 +127,13 @@ def test_message_email_only_when_offline(app, login_as):
     real_accounts(app)
     asaad = login_as(ASAAD)
     cid = [x for x in asaad.get("/api/conversations").get_json()["conversations"]
-           if x["other"]["email"] == USMAN][0]["id"]
+           if x["other"]["id"] == user_id(app, USMAN)][0]["id"]
     usman = login_as(USMAN)
     usman.get(f"/api/conversations/{cid}")
     asaad.post(f"/api/conversations/{cid}/messages", {"body": "secret text one"})
     assert outbox(app) == []  # online
     usman.get(f"/api/conversations/{cid}")
-    sql(app, "UPDATE sessions SET last_seen_at = '2020-01-01T00:00:00Z' WHERE user_id = 6")
+    sql(app, "UPDATE sessions SET last_seen_at = '2020-01-01T00:00:00Z' WHERE user_id = ?", (user_id(app, USMAN),))
     asaad.post(f"/api/conversations/{cid}/messages", {"body": "secret text two"})
     asaad.post(f"/api/conversations/{cid}/messages", {"body": "secret text three"})
     mails = outbox(app)
@@ -190,7 +190,7 @@ def v1(tmp_path):
 def test_upgrade_keeps_every_row(v1, tmp_path):
     before = sqlite3.connect(v1)
     tables = [t for t, in before.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-              if not t.startswith("sqlite_")]
+              if not t.startswith("sqlite_") and t != "reviews"]  # reviews became ratings in version 3
     counts = {t: before.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     before.close()
     config = {"DB_PATH": v1, "UPLOAD_DIR": str(tmp_path / "up"), "TESTING": True}
@@ -200,9 +200,9 @@ def test_upgrade_keeps_every_row(v1, tmp_path):
         (1, "Item 1", 2, "open"), (2, "Item 3", 2, "upheld"), (3, "Item 2", 2, "dismissed")]
     assert sql(app, "SELECT email FROM users WHERE is_demo = 1") == [(ASAAD,)]
     assert sql(app, "PRAGMA foreign_key_check") == [] and sql(app, "PRAGMA integrity_check") == [("ok",)]
-    assert sql(app, "PRAGMA user_version") == [(2,)]
+    assert sql(app, "PRAGMA user_version") == [(3,)]
     # the copy of the old data is there
-    old = sqlite3.connect(v1 + ".before-v2")
+    old = sqlite3.connect(v1 + ".before-v3")
     assert old.execute("SELECT COUNT(*) FROM users").fetchone() == (3,)
     old.close()
     # a second start works, and the structure is the same as that of a brand-new database

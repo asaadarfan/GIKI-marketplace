@@ -16,7 +16,7 @@ from ..db import get_db
 from ..images import delete_image_files
 from ..moderation import erase_account, is_repeat_offender, report_reference, suspend, upheld_reports
 from ..queries import LISTING_SELECT, listing_json, user_json
-from ..utils import (ApiError, Validator, iso, json_body, like_pattern, now_iso, parse_client_datetime)
+from ..utils import PAKISTAN, ApiError, Validator, iso, json_body, like_pattern, now_iso, parse_client_datetime, utcnow
 
 bp = Blueprint("admin", __name__, url_prefix="/api/admin")
 
@@ -27,7 +27,17 @@ def stats():
     db = get_db()
     now = now_iso()
     one = lambda sql, *p: db.execute(sql, p).fetchone()[0]  # noqa: E731
+    # The current week starts on Monday at midnight, Pakistan time (FR-44).
+    today = utcnow().astimezone(PAKISTAN)
+    week = iso((today - timedelta(days=today.weekday())).replace(hour=0, minute=0, second=0))
+    visible = "(status = 'reserved' OR (status = 'active' AND expires_at > ?))"
     return jsonify({
+        "week_start": week,
+        "week": {
+            "users": one("SELECT COUNT(*) FROM users WHERE status <> 'deleted' AND created_at >= ?", week),
+            "active_listings": one(f"SELECT COUNT(*) FROM listings WHERE {visible} AND created_at >= ?", now, week),
+            "sold_listings": one("SELECT COUNT(*) FROM listings WHERE status = 'sold' AND sold_at >= ?", week),
+        },
         "users": one("SELECT COUNT(*) FROM users WHERE status <> 'deleted'"),
         "suspended_users": one("SELECT COUNT(*) FROM users WHERE status = 'suspended'"),
         "active_listings": one("SELECT COUNT(*) FROM listings WHERE status = 'active' AND expires_at > ?", now),
@@ -39,7 +49,7 @@ def stats():
         "deletion_requests": one("SELECT COUNT(*) FROM deletion_requests WHERE state = 'pending'"),
         "conversations": one("SELECT COUNT(*) FROM conversations WHERE last_message_at IS NOT NULL"),
         "messages": one("SELECT COUNT(*) FROM messages"),
-        "reviews": one("SELECT COUNT(*) FROM reviews"),
+        "ratings": one("SELECT COUNT(*) FROM ratings"),
     })
 
 

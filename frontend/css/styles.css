@@ -481,3 +481,9 @@ textarea.fc{resize:vertical;min-height:78px;}
 .accept a{color:var(--pr);font-weight:600;text-decoration:underline;}
 .ptabs{overflow-x:auto;scrollbar-width:none;}
 .ptab{white-space:nowrap;}
+
+/* Negotiable price (FR-35) */
+.neg-chip{display:inline-block;vertical-align:middle;font-size:.7rem;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--sf2);color:var(--ok,#1a7f37);border:1px solid var(--bd);margin-left:.4rem;}
+.neg-chip.fixed{color:var(--tx3);}
+.stat-hd{grid-column:1/-1;margin:.2rem 0 -.3rem;font-size:.8rem;font-weight:600;color:var(--tx2);}
+.stat-hd span{font-weight:400;color:var(--tx3);}

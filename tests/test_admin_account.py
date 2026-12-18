@@ -1,4 +1,4 @@
-from conftest import ADMIN, AJWA, ALI, ASAAD, PASSWORD, USMAN, Client, listing_form
+from conftest import ADMIN, STUDENT2, ALI, ASAAD, PASSWORD, USMAN, Client, listing_form, user_id
 
 
 def test_admin_endpoints_require_admin(login_as, client):
@@ -10,11 +10,12 @@ def test_admin_endpoints_require_admin(login_as, client):
 def test_admin_stats_users_reports(login_as):
     admin = login_as(ADMIN)
     s = admin.get("/api/admin/stats").get_json()
-    assert s["users"] == 17 and s["active_listings"] == 11 and s["sold_listings"] == 1 and s["open_reports"] == 1
+    assert s["users"] == 16 and s["active_listings"] == 11 and s["sold_listings"] == 1 and s["open_reports"] == 1
+    assert set(s["week"]) == {"users", "active_listings", "sold_listings"} and s["week_start"].endswith("T19:00:00Z")  # Monday 00:00 PKT
     users = admin.get("/api/admin/users?q=rehman").get_json()["users"]
-    assert sorted(u["email"] for u in users) == [ALI, "yousaf.rehman@giki.edu.pk"]
+    assert [u["email"] for u in users] == [ALI]
     reports = admin.get("/api/admin/reports").get_json()["reports"]
-    assert len(reports) == 1 and reports[0]["listing"]["id"] == 8 and reports[0]["reporter"]["name"] == "Ajwa Aamir"
+    assert len(reports) == 1 and reports[0]["listing"]["id"] == 8 and reports[0]["reporter"]["name"] == "Hamza Iqbal"
 
 
 def test_admin_cannot_change_self(login_as):
@@ -23,19 +24,19 @@ def test_admin_cannot_change_self(login_as):
     assert admin.patch(f"/api/admin/users/{me['id']}", {"role": "user"}).status_code == 400
 
 
-def test_suspension_hides_listings(login_as):
+def test_suspension_hides_listings(login_as, app):
     admin, asaad = login_as(ADMIN), login_as(ASAAD)
-    usman = login_as(USMAN)
-    assert admin.patch("/api/admin/users/6", {"status": "suspended"}).status_code == 200
+    usman, uid = login_as(USMAN), user_id(app, USMAN)
+    assert admin.patch(f"/api/admin/users/{uid}", {"status": "suspended"}).status_code == 200
     assert usman.get("/api/auth/me").status_code == 401
     assert 1 not in [l["id"] for l in asaad.get("/api/listings").get_json()["listings"]]
     assert asaad.get("/api/listings/1").status_code == 404
-    assert asaad.get("/api/users/6").status_code == 404
-    assert admin.get("/api/users/6").status_code == 200
+    assert asaad.get(f"/api/users/{uid}").status_code == 404
+    assert admin.get(f"/api/users/{uid}").status_code == 200
     # chats with a suspended user are read-only
-    cid = asaad.get("/api/conversations").get_json()["conversations"][0]["id"]
+    cid = [x for x in asaad.get("/api/conversations").get_json()["conversations"] if x["other"]["id"] == uid][0]["id"]
     assert asaad.post(f"/api/conversations/{cid}/messages", {"body": "hello?"}).status_code == 400
-    assert admin.patch("/api/admin/users/6", {"status": "active"}).status_code == 200
+    assert admin.patch(f"/api/admin/users/{uid}", {"status": "active"}).status_code == 200
     assert 1 in [l["id"] for l in asaad.get("/api/listings").get_json()["listings"]]
 
 
@@ -98,6 +99,6 @@ def test_change_password(login_as, app):
 
 
 def test_logout_other_sessions(login_as):
-    a, b = login_as(AJWA), login_as(AJWA)
+    a, b = login_as(STUDENT2), login_as(STUDENT2)
     assert a.post("/api/me/logout-others").get_json()["signed_out"] == 1
     assert a.get("/api/auth/me").status_code == 200 and b.get("/api/auth/me").status_code == 401

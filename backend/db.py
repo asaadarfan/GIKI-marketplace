@@ -10,7 +10,7 @@ from .config import DEFAULT_CATEGORIES
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
 # Stored in the database file (PRAGMA user_version). Raise it and add a step to _migrate()
 # whenever an existing table in schema.sql changes.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def connect(path):
@@ -50,7 +50,7 @@ def init_db(app, reset=False):
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         has_tables = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone()
         if has_tables and version < SCHEMA_VERSION:
-            _migrate(app, conn, path, schema)
+            _migrate(app, conn, path, schema, version)
         conn.executescript(schema)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         if conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0:
@@ -93,8 +93,13 @@ def _rebuild(conn, schema, table, select=None):
         conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, sequence["seq"]))
 
 
-def _migrate(app, conn, path, schema):
-    """Upgrade a version 1 database in place, all or nothing, after saving a copy of it."""
+def _add_column(conn, table, column, definition):
+    if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def _migrate(app, conn, path, schema, version):
+    """Upgrade an older database in place, all or nothing, after saving a copy of it."""
     backup_path = f"{path}.before-v{SCHEMA_VERSION}"
     if not os.path.exists(backup_path):
         backup = sqlite3.connect(backup_path)
@@ -108,27 +113,9 @@ def _migrate(app, conn, path, schema):
     conn.execute("PRAGMA foreign_keys = OFF")  # otherwise dropping a table deletes what refers to it
     try:
         conn.execute("BEGIN IMMEDIATE")
-        for table in ("categories", "clear_out_sales", "wanted_posts"):
-            conn.execute(_create_sql(schema, table, table))
-        conn.executemany("INSERT INTO categories (name, icon) VALUES (?, ?)", DEFAULT_CATEGORIES)
-        conn.execute("INSERT OR IGNORE INTO categories (name) SELECT DISTINCT category FROM listings")
-
-        _rebuild(conn, schema, "users")
-        # Read the listing a report is about before `listings` itself is rebuilt.
-        _rebuild(conn, schema, "reports", {
-            "listing_title": "(SELECT l.title FROM listings l WHERE l.id = listing_id)",
-            "subject_user_id": "(SELECT l.seller_id FROM listings l WHERE l.id = listing_id)",
-            "status": "CASE status WHEN 'resolved' THEN 'upheld' ELSE status END",
-        })
-        _rebuild(conn, schema, "listings")
-        conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT")
-        conn.execute("ALTER TABLE conversations ADD COLUMN buyer_notified INTEGER NOT NULL DEFAULT 0")
-        conn.execute("ALTER TABLE conversations ADD COLUMN seller_notified INTEGER NOT NULL DEFAULT 0")
-        conn.execute("ALTER TABLE conversations ADD COLUMN wanted_id INTEGER "
-                     "REFERENCES wanted_posts(id) ON DELETE SET NULL")
-        if app.config["SEED_DEMO"]:
-            from .seed import DEMO_EMAILS
-            conn.executemany("UPDATE users SET is_demo = 1 WHERE email = ?", [(e,) for e in DEMO_EMAILS])
+        if version < 2:
+            _to_v2(app, conn, schema)
+        _to_v3(conn, schema)
         broken = conn.execute("PRAGMA foreign_key_check").fetchall()
         if broken:
             raise RuntimeError(f"Database upgrade failed: {len(broken)} broken references.")
@@ -141,6 +128,66 @@ def _migrate(app, conn, path, schema):
     finally:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.isolation_level = isolation
+
+
+def _to_v2(app, conn, schema):
+    """Version 2: categories, clear-out sales, wanted posts, moderators, email notices."""
+    for table in ("categories", "clear_out_sales", "wanted_posts"):
+        conn.execute(_create_sql(schema, table, table))
+    conn.executemany("INSERT INTO categories (name, icon) VALUES (?, ?)", DEFAULT_CATEGORIES)
+    conn.execute("INSERT OR IGNORE INTO categories (name) SELECT DISTINCT category FROM listings")
+
+    _rebuild(conn, schema, "users")
+    # Read the listing a report is about before `listings` itself is rebuilt.
+    _rebuild(conn, schema, "reports", {
+        "listing_title": "(SELECT l.title FROM listings l WHERE l.id = listing_id)",
+        "subject_user_id": "(SELECT l.seller_id FROM listings l WHERE l.id = listing_id)",
+        "status": "CASE status WHEN 'resolved' THEN 'upheld' ELSE status END",
+    })
+    _rebuild(conn, schema, "listings")
+    conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT")
+    conn.execute("ALTER TABLE conversations ADD COLUMN buyer_notified INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE conversations ADD COLUMN seller_notified INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE conversations ADD COLUMN wanted_id INTEGER "
+                 "REFERENCES wanted_posts(id) ON DELETE SET NULL")
+    if app.config["SEED_DEMO"]:
+        from .seed import LEGACY_DEMO_EMAILS
+        conn.executemany("UPDATE users SET is_demo = 1 WHERE email = ?", [(e,) for e in LEGACY_DEMO_EMAILS])
+
+
+def _to_v3(conn, schema):
+    """Version 3: account lock, reset codes, negotiable prices, two-way ratings, fewer demo emails."""
+    _add_column(conn, "users", "failed_logins", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "users", "locked_until", "TEXT")
+    _add_column(conn, "listings", "negotiable", "INTEGER NOT NULL DEFAULT 0 CHECK (negotiable IN (0, 1))")
+    conn.execute("UPDATE listings SET duration_days = 30")
+    # Reset links become reset codes; a link that was still open simply stops working.
+    conn.execute("DROP TABLE password_resets")
+    conn.execute(_create_sql(schema, "password_resets", "password_resets"))
+
+    # Reviews become ratings. If someone reviewed the same listing twice, the newest review is kept.
+    conn.execute(_create_sql(schema, "ratings", "ratings"))
+    conn.execute("CREATE UNIQUE INDEX ux_ratings_listing_rater ON ratings(listing_id, rater_id)")
+    conn.execute(
+        """INSERT OR IGNORE INTO ratings (id, listing_id, listing_title, rater_id, rater_name, rater_dept, ratee_id,
+                                         ratee_role, score, comment, created_at)
+           SELECT id, listing_id, product, reviewer_id, reviewer_name, reviewer_dept, seller_id, 'seller', stars,
+                  comment, created_at FROM reviews ORDER BY updated_at DESC, id DESC""")
+    conn.execute("DROP TABLE reviews")
+
+    # Only one demo account keeps a real-looking address. The others move to a domain that can't
+    # exist, so their owners can sign up, and nobody can sign in to them any more.
+    from .seed import DEMO_DOMAIN, KEEP_DEMO_EMAILS
+    rows = conn.execute("SELECT id, email FROM users WHERE is_demo = 1 AND role <> 'admin'").fetchall()
+    for row in rows:
+        email = row["email"].lower()
+        if email in KEEP_DEMO_EMAILS or email.endswith("@" + DEMO_DOMAIN):
+            continue
+        new = f"{email.split('@')[0]}@{DEMO_DOMAIN}"
+        if conn.execute("SELECT 1 FROM users WHERE email = ?", (new,)).fetchone():
+            new = f"{email.split('@')[0]}.{row['id']}@{DEMO_DOMAIN}"
+        conn.execute("UPDATE users SET email = ?, password_hash = '!', role = 'user' WHERE id = ?", (new, row["id"]))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
 
 
 # ------------------------------------------------------------------ first start

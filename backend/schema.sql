@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS users (
   created_at          TEXT    NOT NULL,
   last_login_at       TEXT,
   privacy_accepted_at TEXT,                                   -- privacy notice + rules (FR-43)
-  prohibited_ack_at   TEXT                                    -- saw the prohibited-items list (SAF-01)
+  prohibited_ack_at   TEXT,                                   -- saw the prohibited-items list (SAF-01)
+  failed_logins       INTEGER NOT NULL DEFAULT 0,             -- consecutive wrong passwords (FR-05)
+  locked_until        TEXT                                    -- password sign-in refused until then
 );
 
 -- Sign-ups waiting for their emailed code. A row becomes a users row only when the code is
@@ -52,13 +54,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
+-- Password resets with an emailed one-time code (FR-07). Only the newest one of a user is valid.
 CREATE TABLE IF NOT EXISTS password_resets (
-  token_hash  TEXT    PRIMARY KEY,
+  token_hash  TEXT    PRIMARY KEY,               -- ties the code to the browser that asked for it
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash   TEXT    NOT NULL,
   created_at  TEXT    NOT NULL,
-  expires_at  TEXT    NOT NULL,
+  expires_at  TEXT    NOT NULL,                  -- 15 minutes after sending
+  attempts    INTEGER NOT NULL DEFAULT 0,
   used_at     TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at);
 
 -- Managed by administrators; deactivated instead of deleted (FR-30).
 CREATE TABLE IF NOT EXISTS categories (
@@ -86,14 +92,15 @@ CREATE TABLE IF NOT EXISTS listings (
   title           TEXT    NOT NULL,
   description     TEXT    NOT NULL DEFAULT '',
   price           INTEGER NOT NULL CHECK (price > 0),
+  negotiable      INTEGER NOT NULL DEFAULT 0 CHECK (negotiable IN (0, 1)),   -- FR-35
   category        TEXT    NOT NULL REFERENCES categories(name) ON UPDATE CASCADE,
   condition       TEXT    NOT NULL,
   icon            TEXT    NOT NULL DEFAULT '📦',
-  spots           TEXT    NOT NULL DEFAULT '[]',   -- JSON array of meetup spot names
+  spots           TEXT    NOT NULL DEFAULT '[]',   -- JSON array of pickup locations (FR-35)
   -- 'active' is shown as Available. Sold is final (BR-04). 'removed' = hidden by a moderator.
   status          TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reserved', 'sold', 'removed')),
   status_before_removal TEXT,                      -- what a restore goes back to
-  duration_days   INTEGER NOT NULL DEFAULT 14,
+  duration_days   INTEGER NOT NULL DEFAULT 30,
   views           INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT    NOT NULL,
   updated_at      TEXT    NOT NULL,
@@ -186,22 +193,23 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
 
-CREATE TABLE IF NOT EXISTS reviews (
+-- The buyer and the seller of a sold listing rate each other once (FR-45). Rows imported from
+-- the earlier reviews feature have no listing.
+CREATE TABLE IF NOT EXISTS ratings (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  seller_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  reviewer_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  reviewer_name  TEXT    NOT NULL,                 -- snapshot shown on the review
-  reviewer_dept  TEXT    NOT NULL,
   listing_id     INTEGER REFERENCES listings(id) ON DELETE SET NULL,
-  product        TEXT    NOT NULL,
-  stars          INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
-  satisfaction   TEXT    NOT NULL DEFAULT '',
+  listing_title  TEXT    NOT NULL,                 -- snapshot, survives listing deletion
+  rater_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  rater_name     TEXT    NOT NULL,                 -- snapshot shown with the rating
+  rater_dept     TEXT    NOT NULL DEFAULT '',
+  ratee_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ratee_role     TEXT    NOT NULL DEFAULT 'seller' CHECK (ratee_role IN ('seller', 'buyer')),
+  score          INTEGER NOT NULL CHECK (score BETWEEN 1 AND 5),
   comment        TEXT    NOT NULL DEFAULT '',
-  created_at     TEXT    NOT NULL,
-  updated_at     TEXT    NOT NULL
+  created_at     TEXT    NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_reviews_seller   ON reviews(seller_id);
-CREATE INDEX IF NOT EXISTS idx_reviews_reviewer ON reviews(reviewer_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ratings_listing_rater ON ratings(listing_id, rater_id);
+CREATE INDEX IF NOT EXISTS idx_ratings_ratee ON ratings(ratee_id);
 
 -- Reports outlive the listing, so deleting a reported listing doesn't erase its history (BR-07).
 CREATE TABLE IF NOT EXISTS reports (

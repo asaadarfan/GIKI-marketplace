@@ -3,8 +3,8 @@ import json
 
 from .utils import initials
 
-# Seller rating aggregated once per query.
-_RATINGS = "(SELECT seller_id, AVG(stars) AS avg_stars, COUNT(*) AS review_count FROM reviews GROUP BY seller_id)"
+# Ratings a user has received, aggregated once per query (FR-45).
+_RATINGS = "(SELECT ratee_id, AVG(score) AS avg_score, COUNT(*) AS rating_count FROM ratings GROUP BY ratee_id)"
 
 # Named parameters required: :now, :uid (current user id, or -1 for none).
 LISTING_SELECT = f"""
@@ -13,12 +13,12 @@ SELECT l.*,
        u.name AS seller_name, u.dept AS seller_dept, u.year AS seller_year, u.status AS seller_status,
        CASE WHEN u.phone_visible = 1 THEN u.phone END AS seller_phone,
        co.tag AS clear_out_tag, co.pickup_start, co.pickup_end,
-       rs.avg_stars AS seller_avg, COALESCE(rs.review_count, 0) AS seller_reviews,
+       rs.avg_score AS seller_avg, COALESCE(rs.rating_count, 0) AS seller_ratings,
        (SELECT url FROM listing_images i WHERE i.listing_id = l.id ORDER BY i.position, i.id LIMIT 1) AS cover,
        EXISTS (SELECT 1 FROM saved_listings s WHERE s.listing_id = l.id AND s.user_id = :uid) AS is_saved
 FROM listings l
 JOIN users u ON u.id = l.seller_id
-LEFT JOIN {_RATINGS} rs ON rs.seller_id = l.seller_id
+LEFT JOIN {_RATINGS} rs ON rs.ratee_id = l.seller_id
 LEFT JOIN clear_out_sales co ON co.id = l.clear_out_id
 """
 
@@ -37,6 +37,7 @@ def listing_json(row, uid, images=None):
         "title": row["title"],
         "description": row["description"],
         "price": row["price"],
+        "negotiable": bool(row["negotiable"]),
         "category": row["category"],
         "condition": row["condition"],
         "icon": row["icon"],
@@ -57,7 +58,7 @@ def listing_json(row, uid, images=None):
             "initials": initials(row["seller_name"]),
             "dept": row["seller_dept"],
             "year": row["seller_year"],
-            "rating": rating(row["seller_avg"], row["seller_reviews"]),
+            "rating": rating(row["seller_avg"], row["seller_ratings"]),
         },
     }
     if row["clear_out_id"] is not None:
@@ -101,7 +102,7 @@ def user_json(row, private=False):
 
 
 def user_stats(db, user_id, now):
-    r = db.execute("SELECT AVG(stars) AS a, COUNT(*) AS c FROM reviews WHERE seller_id = ?", (user_id,)).fetchone()
+    r = db.execute("SELECT AVG(score) AS a, COUNT(*) AS c FROM ratings WHERE ratee_id = ?", (user_id,)).fetchone()
     counts = db.execute(
         """SELECT
              SUM(CASE WHEN status = 'reserved' OR (status = 'active' AND expires_at > ?) THEN 1 ELSE 0 END) AS active,

@@ -2,7 +2,8 @@
  * the listing page and the "My Listings" tab.
  *
  * Available -> Reserved or Sold, Reserved -> Available or Sold. Sold is final; an expired
- * listing has to be renewed first. */
+ * listing has to be renewed first. Renewing gives another 30 days from today, and is offered
+ * from a week before the listing expires (FR-38). */
 (function () {
   "use strict";
   var $ = GIKI.$;
@@ -15,18 +16,15 @@
     sold: [],
     removed: [],
   };
+  var RENEW_FROM_DAYS = 7;
   var LABELS = { reserve: "Reserve", release: "Make Available", sold: "Mark Sold", renew: "Renew", "delete": "Delete" };
 
   function ensureRenewModal() {
     if ($("renew-mdl")) return;
-    var opts = GIKI.meta.durations.map(function (d) {
-      return '<option value="' + d + '"' + (d === 14 ? " selected" : "") + ">" + d + " days" + (d === 14 ? " (recommended)" : "") + "</option>";
-    }).join("");
     document.body.insertAdjacentHTML("beforeend",
       '<div class="mov" id="renew-mdl"><div class="mdl" style="max-width:400px;">' +
       '<div class="mhd"><h3>Renew Listing</h3><button class="mx" data-close="renew-mdl" aria-label="Close">&#10005;</button></div>' +
-      '<div class="mbd"><p style="font-size:.84rem;color:var(--tx2);margin-bottom:.8rem;" id="renew-text"></p>' +
-      '<div class="fg"><label class="lbl" for="renew-dur">Listing Duration</label><select class="fc" id="renew-dur">' + opts + "</select></div></div>" +
+      '<div class="mbd"><p style="font-size:.84rem;color:var(--tx2);" id="renew-text"></p></div>' +
       '<div class="mft"><button class="btn btn-gh" data-close="renew-mdl">Cancel</button><button class="btn btn-pr" id="renew-submit">Renew</button></div>' +
       "</div></div>");
   }
@@ -44,7 +42,10 @@
 
   function renew(listing) {
     ensureRenewModal();
-    $("renew-text").textContent = "Put “" + listing.title + "” back on the marketplace.";
+    var days = GIKI.meta.listing_days || 30;
+    var until = new Date(Date.now() + days * 86400000).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" });
+    $("renew-text").textContent = (listing.state === "expired" ? "Put “" + listing.title + "” back on the marketplace" :
+      "Keep “" + listing.title + "” on the marketplace") + " for another " + days + " days, until " + until + ".";
     return new Promise(function (resolve) {
       var btn = $("renew-submit"), modal = $("renew-mdl"), settled = false;
       function finish(v) {
@@ -60,8 +61,8 @@
       btn.onclick = async function () {
         GIKI.setBusy(btn, true, "Renewing…");
         try {
-          var r = await GIKI.api("POST", "/listings/" + listing.id + "/renew", { duration: Number($("renew-dur").value) });
-          GIKI.toast("Your listing is live again", "ok");
+          var r = await GIKI.api("POST", "/listings/" + listing.id + "/renew");
+          GIKI.toast(listing.state === "expired" ? "Your listing is live again" : "Renewed for another " + days + " days", "ok");
           finish(r.listing);
           GIKI.closeMdl("renew-mdl");
         } catch (err) {
@@ -100,7 +101,13 @@
     return null;
   };
 
-  GIKI.actionsFor = function (l) { return ACTIONS[l.state] || []; };
+  GIKI.actionsFor = function (l) {
+    var list = ACTIONS[l.state] || [];
+    if (l.state === "active" && l.expires_at && new Date(l.expires_at) - Date.now() < RENEW_FROM_DAYS * 86400000) {
+      list = list.concat(["renew"]);
+    }
+    return list;
+  };
   GIKI.actionLabel = function (a) { return LABELS[a]; };
 
   /** Buttons for a seller's own listing card. */

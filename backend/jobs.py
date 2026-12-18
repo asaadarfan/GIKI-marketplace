@@ -30,8 +30,8 @@ def send_expiry_reminders(app, db):
         mailer.queue(db, r, "Your listing expires soon", [
             f"Hi {r['name']},",
             f"Your listing \"{r['title']}\" expires on {pk_date(r['expires_at'])}. After that, buyers no longer see it.",
-            "If it's still for sale, you can renew it from My Listings once it has expired. "
-            "If it's gone, please mark it as sold.",
+            f"If it's still for sale, renew it in My Listings: it stays up for another {app.config['LISTING_DAYS']} "
+            "days. If it's gone, please mark it as sold.",
             page])
         db.commit()
     return len(rows)
