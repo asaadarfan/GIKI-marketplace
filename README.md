@@ -179,7 +179,7 @@ Private chats are shown only to the two people in them.
 ```
 run.py                    Entry point (Waitress, or Flask in --dev)
 requirements.txt          Runtime dependencies
-requirements-dev.txt      Test dependencies (pytest, pyflakes, playwright)
+requirements-dev.txt      Test dependencies (pytest, pytest-cov, pyflakes, playwright)
 backend/
   __init__.py             App factory, /api/meta, CSRF check, security headers,
                           error handlers, static file serving
@@ -392,7 +392,8 @@ and add the upgrade to `_migrate()`.
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 111 API tests, each on a fresh copy of the seeded DB
+python -m pytest -q                 # 191 tests (API + white-box unit tests), each on a fresh copy of the seeded DB
+python -m pytest --cov --cov-report=html   # same, with line + branch coverage in htmlcov/
 python tests/e2e_browser.py         # drives the real UI in Chrome (46 steps)
 python tests/e2e_browser.py --show  # same, with the browser window visible
 ```
@@ -400,13 +401,17 @@ python tests/e2e_browser.py --show  # same, with the browser window visible
 The browser test starts its own server on port 5099 with a temporary database,
 so it never touches your data. It needs Google Chrome installed.
 
+White-box testing (basis-path tests, coverage results and screenshots) is written up in
+[`docs/white-box/WHITE_BOX_TESTING.md`](docs/white-box/WHITE_BOX_TESTING.md).
+The suite covers 93.6% of the backend's statements and branches.
+
 ---
 
 ## CI/CD and deployment
 
 [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs on every push and pull request:
 
-1. **Lint and unit tests:** pyflakes, then pytest.
+1. **Lint and unit tests:** pyflakes, then pytest with coverage; the build fails below 90% coverage.
 2. **Browser end-to-end test:** `tests/e2e_browser.py` in headless Chrome.
 3. **Build and smoke-test the image:** the Docker image is started in production mode and the
    pipeline checks that it is healthy, offers no demo logins and lets the admin sign in.

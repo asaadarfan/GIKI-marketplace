@@ -1,0 +1,13 @@
+# Coverage settings for white-box testing (run: python -m pytest --cov).
+[run]
+source = backend
+branch = True
+
+[report]
+show_missing = True
+skip_covered = False
+precision = 1
+
+[html]
+directory = htmlcov
+title = GIKI Marketplace - backend coverage
